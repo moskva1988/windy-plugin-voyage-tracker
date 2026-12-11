@@ -41,7 +41,8 @@ export default {
         {
             file: `dist/${out}.js`,
             format: 'module',
-            sourcemap: true,
+            // no source map in the published build: it is 4 MB and the upload is size-limited
+            sourcemap: process.env.SERVE !== 'false',
         },
         {
             file: `dist/${out}.min.js`,
