@@ -1,0 +1,124 @@
+/** localStorage persistence under one namespaced key, plus small browser helpers. */
+import { fromExchange, toExchange } from '../core/exchange';
+import type { ExchangeV1 } from '../core/exchange';
+import type { Voyage } from '../core/voyage';
+
+export const STORAGE_KEY = 'windy-plugin-voyage-tracker/v1';
+
+export interface Settings {
+    weatherStepHours: 3 | 6 | 12 | 24;
+    followShip: boolean;
+    /** Last deep-link token imported, so reopening the same URL does not ask again */
+    lastLinkToken?: string;
+    /** Last local-time offset chosen (minutes), offered again when switching UTC → LT */
+    ltOffset?: number;
+    /** The "How to use" help was shown once (then only on demand) */
+    helpSeen?: boolean;
+    /** Open the guide every time the plugin opens ("Show this guide at start") */
+    helpAtStart?: boolean;
+    /** Waypoint numbers on the map (default on) */
+    wpNumbers?: boolean;
+}
+
+export const defaultSettings: Settings = { weatherStepHours: 6, followShip: false };
+
+interface Stored {
+    voyage?: ExchangeV1;
+    settings?: Partial<Settings>;
+}
+
+export function loadState(): { voyage: Voyage | null; settings: Settings } {
+    try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) {
+            return { voyage: null, settings: { ...defaultSettings } };
+        }
+        const s = JSON.parse(raw) as Stored;
+        let voyage: Voyage | null = null;
+        if (s.voyage) {
+            // Saved voyages may be incomplete (e.g. one waypoint) — accept them anyway
+            const r = fromExchange({ ...s.voyage, waypoints: padWaypoints(s.voyage.waypoints) });
+            if (r.ok) {
+                voyage = { ...r.voyage, waypoints: r.voyage.waypoints.slice(0, s.voyage.waypoints.length) };
+            }
+        }
+        const settings = { ...defaultSettings, ...(s.settings ?? {}) };
+        if (![3, 6, 12, 24].includes(settings.weatherStepHours)) {
+            settings.weatherStepHours = 6;
+        }
+        return { voyage, settings };
+    } catch {
+        return { voyage: null, settings: { ...defaultSettings } };
+    }
+}
+
+/** The validator needs two waypoints; pad with dummies so a work-in-progress voyage restores. */
+function padWaypoints(w: ExchangeV1['waypoints'] | undefined): ExchangeV1['waypoints'] {
+    const list = Array.isArray(w) ? w : [];
+    return list.length >= 2 ? list : [...list, { lat: 0, lon: 0 }, { lat: 0, lon: 0 }];
+}
+
+export function saveState(voyage: Voyage, settings: Settings): void {
+    try {
+        const s: Stored = { voyage: toExchange(voyage), settings };
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(s));
+    } catch {
+        /* storage full or blocked */
+    }
+}
+
+export async function copyText(text: string): Promise<boolean> {
+    try {
+        await navigator.clipboard.writeText(text);
+        return true;
+    } catch {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        let ok = false;
+        try {
+            ok = document.execCommand('copy');
+        } catch {
+            ok = false;
+        }
+        ta.remove();
+        return ok;
+    }
+}
+
+export function downloadText(fileName: string, text: string, mime = 'application/json'): void {
+    const url = URL.createObjectURL(new Blob([text], { type: mime }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/**
+ * Svelte action: keeps keys typed in form fields away from Windy's global keyboard shortcuts
+ * (arrows move the timeline, space plays, + / - zoom …). Escape still reaches Windy.
+ */
+export function noShortcuts(node: HTMLElement): { destroy: () => void } {
+    const onKey = (e: KeyboardEvent) => {
+        const t = e.target as HTMLElement | null;
+        if (e.key !== 'Escape' && t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) {
+            e.stopPropagation();
+        }
+    };
+    node.addEventListener('keydown', onKey);
+    node.addEventListener('keyup', onKey);
+    node.addEventListener('keypress', onKey);
+    return {
+        destroy: () => {
+            node.removeEventListener('keydown', onKey);
+            node.removeEventListener('keyup', onKey);
+            node.removeEventListener('keypress', onKey);
+        },
+    };
+}

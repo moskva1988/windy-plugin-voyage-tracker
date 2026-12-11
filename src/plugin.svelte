@@ -1,0 +1,1480 @@
+<div class="plugin__mobile-header">{title}</div>
+<!-- svelte-ignore a11y-no-static-element-interactions (drop target for route files; the File tab has the accessible "Open file…") -->
+<section
+    class="plugin__content vt"
+    class:vt--drop={dragOver}
+    use:noShortcuts
+    on:dragover|preventDefault={() => (dragOver = true)}
+    on:dragleave={() => (dragOver = false)}
+    on:drop|preventDefault={onDrop}
+>
+    <div
+        class="plugin__title plugin__title--chevron-back"
+        role="button"
+        tabindex="0"
+        on:click={() => bcast.emit('rqstOpen', 'menu')}
+        on:keydown={e => e.key === 'Enter' && bcast.emit('rqstOpen', 'menu')}
+    >
+        {title}
+    </div>
+
+    <!-- Status + timeline -->
+    <div class="vt__status">
+        {#if pos && track}
+            <div class="vt__statusline">
+                <span><b>{fmtTime(ts, tz)}</b> <span class="vt__tz">{tzl}</span></span>
+                <span class="tag tag--{pos.status.replace(' ', '-')}">{pos.status}</span>
+            </div>
+            <div class="mono">{formatLatLon(pos)}</div>
+            <div>
+                Co {fmtDeg(pos.course)} · {pos.speedKn.toFixed(1)} kn{pos.actual ? ' (made good)' : ''} · run {fmtNm(pos.distRunNm)} NM · to go {fmtNm(pos.distToGoNm)} NM
+            </div>
+            {#if nextWp}
+                <div>
+                    {pos.status === 'in port' ? 'At' : 'Next'}: <b>{wpLabel(nextWp)}</b>
+                    {#if pos.status === 'in port'}— ETD {fmtTimeShort(nextWp.etd, tz)}{:else}— ETA {fmtTimeShort(nextWp.eta, tz)}{/if}
+                    · Final ETA {fmtTimeShort(track.end, tz)}
+                </div>
+            {/if}
+            {#if devPos && devR}
+                <div class="vt__devline">
+                    <span class="vt__d">D</span> {formatLatLon(devPos)} · Co {fmtDeg(devPos.course)} · {devPos.speedKn.toFixed(1)} kn{devPos.status === 'in port' ? ' (stopped)' : ''} · ETA {fmtTimeShort(devR.devTrack.end, tz)}
+                </div>
+            {/if}
+        {:else}
+            <div class="vt__muted">{problems.length ? problems[0] : 'Enter a route to start.'}</div>
+        {/if}
+        <div class="vt__timeline">
+            <button class="vt__b" on:click={() => track && goTo(track.start)} disabled={!track} title="Jump to departure">ETD</button>
+            <button class="vt__b" on:click={() => goTo(Date.now())} title="Jump to the current time">Now</button>
+            <button class="vt__b" on:click={() => track && goTo(track.end)} disabled={!track} title="Jump to arrival">ETA</button>
+            <span class="vt__sep"></span>
+            {#each [-24, -6, -3, 3, 6, 24] as h}
+                <button class="vt__b" on:click={() => goTo(ts + h * HOUR)}>{h > 0 ? '+' : '−'}{Math.abs(h)}h</button>
+            {/each}
+        </div>
+        <div class="vt__tzrow">
+            <label class="vt__follow">
+                <input type="checkbox" bind:checked={settings.followShip} on:change={() => followNow()} /> Follow ship
+            </label>
+            <label class="vt__follow" title="Waypoint numbers in small circles on the map (as in the Route list)">
+                <input type="checkbox" checked={settings.wpNumbers !== false} on:change={e => (settings = { ...settings, wpNumbers: e.currentTarget.checked })} /> WP numbers
+            </label>
+            <span class="vt__tzsel" title="Clock used for every time shown or typed in the plugin. Calculations and saved data stay in UTC.">
+                Time:
+                <button class="vt__b" class:vt__b--on={tz === null} on:click={() => setTz(null)}>UTC</button>
+                <button class="vt__b" class:vt__b--on={tz !== null} on:click={() => setTz(tz ?? settings.ltOffset ?? 0)}>LT</button>
+                {#if tz !== null}
+                    <select value={String(tz)} on:change={e => setTz(Number(e.currentTarget.value))}>
+                        {#each LT_OFFSETS as o}<option value={String(o)}>{offsetOptionLabel(o)}</option>{/each}
+                    </select>
+                {/if}
+            </span>
+        </div>
+        {#if timeNote}<div class="vt__note">{timeNote}</div>{/if}
+        {#if horizonNote}<div class="vt__note">{horizonNote}</div>{/if}
+    </div>
+
+    <!-- Tabs -->
+    <div class="vt__tabs">
+        {#each TABS as t}
+            <button class="vt__tab" class:active={tab === t.id} class:vt__tab--dev={t.id === 'deviation' && !!voyage.deviation} on:click={() => setTab(t.id)}>{t.label}</button>
+        {/each}
+    </div>
+
+    {#if message}<div class="vt__msg vt__msg--{message.kind}">{message.text}</div>{/if}
+    {#if pending}
+        {#key pending}
+            <ImportPreview
+                outcome={pending.outcome}
+                source={pending.source}
+                mode={pending.mode}
+                hasReports={voyage.reports.length > 0}
+                fmt={ms => `${fmtTime(ms, tz)} (${tzl})`}
+                on:preview={e => layers?.previewRoute(e.detail)}
+                on:apply={e => applyImport(e.detail)}
+                on:cancel={cancelImport}
+            />
+        {/key}
+    {/if}
+
+    {#if tab === 'route'}
+        <div class="vt__grid">
+            <label>Voyage <input bind:value={voyage.name} on:change={touch} placeholder="name" /></label>
+            <label>Vessel <input bind:value={vessel} on:change={setVessel} placeholder="optional" /></label>
+            <label>ETD date ({tzl}) <input type="date" value={dateInput(voyage.etd, tz)} on:change={e => setEtd(e.currentTarget.value, null)} /></label>
+            <label>ETD time ({tzl}) <input type="time" value={timeInput(voyage.etd, tz)} on:change={e => setEtd(null, e.currentTarget.value)} /></label>
+            <label>Default speed, kn
+                <input type="number" min="0.1" max="99" step="0.1" value={voyage.defaultSpeedKn}
+                    on:change={e => setDefaultSpeed(e.currentTarget.value)} />
+            </label>
+        </div>
+        {#if track}
+            <div class="vt__summary">
+                {voyage.waypoints.length} waypoints · {fmtNm(track.totalNm)} NM{track.lastReport ? ` (plan ${fmtNm(track.planNm)} NM)` : ''} ·
+                ETA ({tzl}) {fmtTime(track.end, tz)} · {fmtDuration(track.end - track.start)}
+            </div>
+            {#each track.warnings as w}<div class="vt__note">{w}</div>{/each}
+        {:else}
+            {#each problems as p}<div class="vt__note">{p}</div>{/each}
+        {/if}
+
+        <details class="vt__details" bind:open={textOpen}>
+            <summary>Enter or paste waypoints as text</summary>
+            <div class="vt__hint">
+                One waypoint per line, name optional (before or after). Formats: <code>35.2083 139.7533</code>,
+                <code>35 12.5 N 139 45.2 E</code>, <code>35°12.5'N 139°45.2'E</code>, <code>3512.5N 13945.2E</code>, D M S.
+                Tables copied from Excel / Word / PDF, route files pasted as text and voyage JSON work too.
+            </div>
+            <textarea rows="7" bind:value={wpText} placeholder={'Rotterdam 51 58.8 N 004 03.0 E\n49 54 N 005 30 W Lizard\n...'}></textarea>
+            <div class="vt__row">
+                <button class="button button--variant-orange size-xs" on:click={() => applyText('replace')}>Replace waypoints</button>
+                <button class="button size-xs" on:click={() => applyText('append')}>Append</button>
+            </div>
+        </details>
+
+        <div class="vt__row">
+            <button class="button size-xs" on:click={() => layers?.fit(voyage)} disabled={!voyage.waypoints.length}>Fit route on map</button>
+        </div>
+        <WaypointList
+            waypoints={voyage.waypoints}
+            schedule={track?.waypoints ?? null}
+            defaultSpeed={voyage.defaultSpeedKn}
+            {tz}
+            on:update={e => updateWaypoint(e.detail.index, e.detail.patch)}
+            on:delete={e => deleteWaypoint(e.detail)}
+            on:insert={e => insertWaypoint(e.detail)}
+        />
+    {:else if tab === 'reports'}
+        <div class="vt__hint">Daily position report: time ({tzl}), position, optionally a new speed for the rest of the voyage.</div>
+        <div class="vt__grid">
+            <label>Date ({tzl}) <input type="date" bind:value={repDate} /></label>
+            <label>Time ({tzl}) <input type="time" bind:value={repTime} /></label>
+            <label class="wide">Position <input bind:value={repPos} placeholder={"49 06.0 N 004 12.0 W"} /></label>
+            <label>New speed, kn <input type="number" min="0.1" max="99" step="0.1" bind:value={repSpeed} placeholder="unchanged" /></label>
+        </div>
+        <div class="vt__row">
+            <button class="button button--variant-orange size-xs" on:click={addReport}>Add report</button>
+            {#if pos && pos.status !== 'before departure'}
+                <button class="button size-xs" on:click={prefillFromShip} title="Use the predicted position at the date/time above">Prefill predicted position</button>
+            {/if}
+        </div>
+        {#if repError}<div class="vt__err">{repError}</div>{/if}
+
+        {#if voyage.reports.length}
+            <table class="vt__table">
+                <thead><tr><th>Time ({tzl})</th><th>Position</th><th>Speed</th><th></th></tr></thead>
+                <tbody>
+                    {#each voyage.reports as r, i (r.time + ':' + i)}
+                        <tr>
+                            <td class="nowrap">{fmtTime(r.time, tz)}</td>
+                            <td class="mono nowrap">{formatLatLon(r)}</td>
+                            <td>{r.speedKn ? `${r.speedKn} kn` : '—'}</td>
+                            <td><button class="vt__b" on:click={() => deleteReport(i)} title="Delete report">✕</button></td>
+                        </tr>
+                    {/each}
+                </tbody>
+            </table>
+            {#if track?.lastReport}
+                <label class="vt__block">Next waypoint after the latest report
+                    <select value={voyage.nextWaypoint == null ? '' : String(voyage.nextWaypoint)} on:change={e => setNextWp(e.currentTarget.value)}>
+                        <option value="">Automatic — {wpLabel(track.waypoints[track.autoNextWaypoint])}</option>
+                        {#each track.waypoints.slice(1) as w (w.index)}
+                            <option value={String(w.index)}>{wpLabel(w)}</option>
+                        {/each}
+                    </select>
+                </label>
+                <div class="vt__hint">
+                    Map: orange = actual track (reports), blue dashed = predicted, faint = original plan.
+                </div>
+            {/if}
+        {:else}
+            <div class="vt__muted">No reports yet.</div>
+        {/if}
+    {:else if tab === 'deviation'}
+        <DeviationPanel
+            {voyage}
+            {track}
+            resolved={devR}
+            cmp={devCmp}
+            error={devError}
+            {tz}
+            {ts}
+            {addMode}
+            {moveIndex}
+            selected={selectedPoint}
+            canUndo={!!undoVoyage}
+            {linkNote}
+            defaultStep={settings.weatherStepHours}
+            on:set={e => setDeviation(e.detail)}
+            on:apply={applyDev}
+            on:undo={undoApply}
+            on:discard={discardDev}
+            on:reanchor={() => (voyage = reanchorDeviation(voyage))}
+            on:addMode={e => setAddMode(e.detail)}
+            on:moveIndex={e => (moveIndex = e.detail)}
+            on:select={e => (selectedPoint = e.detail)}
+            on:fit={fitDeviation}
+            on:export={e => exportDeviation(e.detail.format)}
+            {fieldLoading}
+            {fieldInfo}
+            on:report={e => makeReport(e.detail)}
+            on:cancelField={() => (fieldCancelled = true)}
+        />
+    {:else if tab === 'weather'}
+        <WeatherPanel
+            {track}
+            {product}
+            {tz}
+            deviation={devR}
+            stepHours={settings.weatherStepHours}
+            on:step={e => setWeatherStep(e.detail)}
+            on:select={e => selectRow(e.detail)}
+        />
+    {:else if tab === 'file'}
+        <div class="vt__section">
+            <div class="vt__h">Import</div>
+            <div class="vt__row">
+                <button class="button button--variant-orange size-xs" on:click={pasteVoyage}>Paste voyage</button>
+                <label class="button size-xs vt__file">
+                    Open file…
+                    <input type="file" multiple on:change={onFile} />
+                </label>
+            </div>
+            <div class="vt__hint">
+                Voyage JSON (from this plugin or Easy Route Planner), a voyage link, or a route from an ECDIS or
+                planning tool: RTZ / RTZP, GPX, KML / KMZ, GeoJSON, NMEA WPL/RTE, CSV / TXT route sheets, Excel
+                .xlsx, or any text with positions. You can also drop a file on this pane. A preview is shown
+                before the route is replaced.
+            </div>
+            {#if pasteFallback}
+                <div class="vt__hint">The browser did not allow reading the clipboard. Paste here (Ctrl+V / ⌘V) and press Import:</div>
+                <textarea rows="5" bind:value={pasteText}></textarea>
+                <div class="vt__row">
+                    <button class="button button--variant-orange size-xs" on:click={() => startImport(pasteText, 'pasted text')}>Import</button>
+                    <button class="button size-xs" on:click={() => ((pasteFallback = false), (pasteText = ''))}>Cancel</button>
+                </div>
+            {/if}
+        </div>
+        <div class="vt__section">
+            <div class="vt__h">Export</div>
+            <div class="vt__row">
+                <button class="button size-xs" on:click={exportJson}>Save voyage JSON</button>
+                <button class="button size-xs" on:click={copyJson}>Copy voyage JSON</button>
+                <button class="button size-xs" on:click={copyLink} disabled={!track}>Copy voyage link</button>
+            </div>
+            <div class="vt__row">
+                <button class="button size-xs" on:click={() => exportRoute('rtz')} disabled={voyage.waypoints.length < 2}>Save route as RTZ</button>
+                <button class="button size-xs" on:click={() => exportRoute('gpx')} disabled={voyage.waypoints.length < 2}>Save route as GPX</button>
+                <button class="button size-xs" on:click={copyCsv} disabled={!voyage.waypoints.length}>Copy route as CSV</button>
+            </div>
+            <div class="vt__hint">RTZ (version 1.1, IEC 61174) can be imported by type-approved ECDIS; check the route on the ECDIS before use.</div>
+            {#if linkInfo}<div class="vt__hint">{linkInfo}</div>{/if}
+        </div>
+        <div class="vt__section">
+            <div class="vt__h">Voyage</div>
+            <button class="button size-xs" on:click={newVoyage}>New voyage</button>
+        </div>
+    {:else if tab === 'about'}
+        <div class="vt__section">
+            <div class="vt__abouthead">{title}</div>
+            <div class="vt__hint">Version {config.version}{BUILD_DATE ? ` · built ${BUILD_DATE}` : ''}</div>
+            <div class="vt__hint">Free and open source (MIT)</div>
+        </div>
+        <div class="vt__section">
+            <p class="vt__p">
+                Load the passage plan from the ECDIS and see where the ship will be as you move the Windy forecast
+                timeline. Update the voyage with noon reports, plan a weather deviation with both ships side by side,
+                and export the route and a deviation report.
+            </p>
+            <ul class="vt__ul">
+                <li>Route import from ECDIS and planning tools (RTZ, GPX, CSV, Excel, text)</li>
+                <li>ETA and ETD at every waypoint, with port stays, in UTC or ship's time</li>
+                <li>Ship position on the map following the forecast timeline</li>
+                <li>Position reports: actual track and new ETAs</li>
+                <li>Weather along the route and weather deviation: plan vs deviation</li>
+                <li>Export: RTZ / GPX / CSV route for the ECDIS, printable deviation report</li>
+            </ul>
+            <button class="button button--variant-orange vt__guide" on:click={openHelp}>How to use — illustrated guide</button>
+        </div>
+        {#if SUPPORT_QR_URL || SUPPORT_LINK_URL}
+            <div class="vt__support">
+                <div class="vt__h">{SUPPORT_LABEL}</div>
+                <div class="vt__hint">Voyage Tracker is free and open source. If it helps you, you can support its development.</div>
+                {#if SUPPORT_QR_PATH}
+                    <svg class="vt__qr" viewBox="0 0 {SUPPORT_QR_SIZE} {SUPPORT_QR_SIZE}" width="150" height="150"
+                        shape-rendering="crispEdges" role="img" aria-label="QR code for {SUPPORT_QR_URL}">
+                        <rect width={SUPPORT_QR_SIZE} height={SUPPORT_QR_SIZE} rx="2" fill="#fff" />
+                        <path d={SUPPORT_QR_PATH} fill="#000" />
+                    </svg>
+                    <div class="vt__hint">Scan with your phone (Telegram)</div>
+                {/if}
+                {#if SUPPORT_LINK_URL}
+                    <a class="vt__link" href={SUPPORT_LINK_URL} target="_blank" rel="noopener noreferrer">{SUPPORT_LINK_URL.replace(/^https?:\/\//, '').replace(/\/$/, '')}</a>
+                {/if}
+            </div>
+        {/if}
+        {#if NEWS_URL}
+            <div class="vt__section vt__news">
+                News and updates: <a class="vt__link" href={NEWS_URL} target="_blank" rel="noopener noreferrer">{NEWS_URL.replace(/^https?:\/\//, '').replace(/\/$/, '')}</a>
+            </div>
+        {/if}
+        <div class="vt__hint vt__about">
+            Not for navigation — always use official charts and publications.<br />
+            Forecast data © Windy.com and the model providers.<br />
+            Distances on WGS84: RL = rhumb line, GC = great circle (geodesic). Times in UTC or the ship's clock selected above (stored in UTC).
+            {#if config.repository && !config.repository.includes('OWNER')}
+                <br /><a class="vt__link" href={config.repository} target="_blank" rel="noopener noreferrer">{config.repository.replace(/^https?:\/\//, '')}</a>
+            {/if}
+        </div>
+    {/if}
+</section>
+
+<script lang="ts">
+    import bcast from '@windy/broadcast';
+    import { onDestroy, onMount } from 'svelte';
+
+    import DeviationPanel from './components/DeviationPanel.svelte';
+    import HelpModal from './components/HelpModal.svelte';
+    import ImportPreview from './components/ImportPreview.svelte';
+    import WaypointList from './components/WaypointList.svelte';
+    import WeatherPanel from './components/WeatherPanel.svelte';
+    import config from './pluginConfig';
+
+    import { formatLatLon, parseLatLon } from './core/coords';
+    import { isValidOffset, LT_OFFSETS, offsetLabel, offsetOptionLabel } from './core/time';
+    import type { UtcOffset } from './core/time';
+    import { decodeVoyageToken, encodeVoyageToken, DEEP_LINK_BASE, MAX_LINK_LENGTH } from './core/deeplink';
+    import { applyDeviation, compareResolved, deviationExportVoyage, discardDeviation, reanchorDeviation, resolveDeviation } from './core/deviation';
+    import type { DeviationComparison, ResolvedDeviation } from './core/deviation';
+    import { buildDeviationReport } from './core/report';
+    import { deviationExtent, reportData } from './core/report';
+    import type { FrameLayer } from './core/report';
+    import { AREA_MARGIN, chooseSquareGrid, squareExtent } from './core/field';
+    import type { AreaMargin, PerPage } from './core/field';
+    import type { FieldDetail, WeatherField } from './core/field';
+    import { waveModelFor, windModelFor } from './core/weather';
+    import { toExchange } from './core/exchange';
+    import { normLon } from './core/geo';
+    import { importRoute, toCsv, toGpx, toRtz } from './core/import';
+    import type { ImportOutcome } from './core/import';
+    import { buildTrack, positionAt } from './core/track';
+    import type { ShipPosition, Track, WaypointTime } from './core/track';
+    import { emptyVoyage, sortReports, voyageProblems } from './core/voyage';
+    import type { Deviation, Voyage, Waypoint } from './core/voyage';
+    import {
+        dateInput,
+        fmtDeg,
+        fmtDuration,
+        fmtNm,
+        fmtTime,
+        fmtTimeShort,
+        parseUtc,
+        timeInput,
+    } from './lib/format';
+    import { copyText, downloadText, loadState, noShortcuts, saveState } from './lib/storage';
+    import { NEWS_URL, SUPPORT_LABEL, SUPPORT_LINK_URL, SUPPORT_QR_URL } from './lib/support';
+    import { BUILD_DATE } from './lib/build';
+    import { SUPPORT_QR_PATH, SUPPORT_QR_SIZE } from './lib/supportQr.generated';
+    import type { Settings } from './lib/storage';
+    import { cancelWeather, weather } from './lib/weatherStore';
+    import { get } from 'svelte/store';
+    import { captureMapClicks, stopCapture } from './windy/mapClick';
+    import { VoyageLayers } from './windy/mapLayers';
+    import { countRequests, loadReportForecast } from './windy/fieldFetch';
+    import { forecastHorizonSeen } from './windy/weatherFetch';
+    import type { WxPoint } from './core/weather';
+    import { forecastRange, getTimestamp, onProduct, onTimestamp, selectedProduct, setTimestamp } from './windy/timeline';
+
+    const { title } = config;
+    const HOUR = 3600_000;
+    const TABS = [
+        { id: 'route', label: 'Route' },
+        { id: 'reports', label: 'Reports' },
+        { id: 'deviation', label: 'Deviation' },
+        { id: 'weather', label: 'Weather' },
+        { id: 'file', label: 'File' },
+        { id: 'about', label: 'About' },
+    ] as const;
+    type TabId = (typeof TABS)[number]['id'];
+
+    const initial = loadState();
+    let voyage: Voyage = initial.voyage ?? emptyVoyage();
+    let settings: Settings = initial.settings;
+    let vessel = voyage.vessel ?? '';
+    let tab: TabId = voyage.waypoints.length ? 'route' : 'route';
+    let textOpen = voyage.waypoints.length === 0;
+    let wpText = '';
+    let message: { kind: 'ok' | 'err'; text: string } | null = null;
+    let messageTimer: ReturnType<typeof setTimeout> | undefined;
+    let timeNote = '';
+    let horizonNote = '';
+    let linkInfo = '';
+    let pasteFallback = false;
+    let pasteText = '';
+    let pending: { outcome: ImportOutcome; source: string; mode: 'replace' | 'append' } | null = null;
+    let dragOver = false;
+    let product = '';
+
+    // The guide opens by itself the first time, then only if "Show this guide at start" is ticked
+    let help: HelpModal | undefined;
+    const helpAtStart = !initial.settings.helpSeen || !!initial.settings.helpAtStart;
+    let addMode = false;
+    let moveIndex = -1;
+    let selectedPoint = -1;
+    let undoVoyage: Voyage | null = null;
+    let linkNote = '';
+
+    let ts = Date.now();
+    let layers: VoyageLayers | undefined;
+    const unsubscribers: Array<() => void> = [];
+
+    // Report form
+    let repDate = dateInput(Date.now(), isValidOffset(voyage.utcOffsetMinutes) ? voyage.utcOffsetMinutes : null);
+    let repTime = '12:00';
+    let repPos = '';
+    let repSpeed: number | null = null;
+    let repError = '';
+
+    $: problems = voyageProblems(voyage);
+    $: track = computeTrack(voyage, problems);
+    $: pos = track ? positionAt(track, ts) : null;
+    $: nextWp = pos && track ? track.waypoints[pos.nextWaypoint] : undefined;
+    $: devRes = voyage.deviation && track ? resolveDeviation(voyage) : null;
+    $: devR = devRes && devRes.ok ? devRes.value : null;
+    $: devError = devRes && !devRes.ok ? devRes.error : '';
+    $: devCmp = devR ? safeCompare(voyage, devR) : null;
+    $: devPos = devR && ts >= devR.departure.time ? positionAt(devR.devTrack, ts) : null;
+    // map clicks are taken only while the Deviation tab is open and a deviation exists
+    $: if (addMode && (tab !== 'deviation' || !voyage.deviation)) {
+        setAddMode(false);
+    }
+    $: if (layers) {
+        layers.setNumbers(settings.wpNumbers !== false);
+        layers.draw(voyage, track, devR, selectedPoint);
+    }
+    $: if (layers) {
+        updateShip(pos, devPos);
+    }
+    $: tz = isValidOffset(voyage.utcOffsetMinutes) ? voyage.utcOffsetMinutes : null;
+    $: tzl = offsetLabel(tz);
+    $: horizonNote = computeHorizonNote(track, product, tz);
+    $: scheduleSave(voyage, settings);
+
+    function computeTrack(v: Voyage, p: string[]): Track | null {
+        if (p.length) {
+            return null;
+        }
+        try {
+            return buildTrack(v);
+        } catch (e) {
+            console.error(e);
+            return null;
+        }
+    }
+
+    function safeCompare(v: Voyage, r: ResolvedDeviation): DeviationComparison | null {
+        try {
+            return compareResolved(v, r);
+        } catch (e) {
+            console.error(e);
+            return null;
+        }
+    }
+
+    function updateShip(p: ShipPosition | null, d: ShipPosition | null) {
+        layers?.updateShips(p, d);
+        if (p && settings.followShip) {
+            layers?.panTo(p.lat, p.lon);
+        }
+    }
+
+    function followNow() {
+        if (settings.followShip && pos) {
+            layers?.panTo(pos.lat, pos.lon);
+        }
+    }
+
+    function computeHorizonNote(t: Track | null, _product: string, off: UtcOffset): string {
+        if (!t) {
+            return '';
+        }
+        const r = forecastRange();
+        if (r && t.end > r.end) {
+            return `The voyage (ETA ${fmtTimeShort(t.end, off)} ${offsetLabel(off)}) extends beyond the forecast horizon of the selected model (${fmtTimeShort(r.end, off)} ${offsetLabel(off)}). The ship can only be shown up to that time.`;
+        }
+        return '';
+    }
+
+    let saveTimer: ReturnType<typeof setTimeout> | undefined;
+    function scheduleSave(v: Voyage, s: Settings) {
+        clearTimeout(saveTimer);
+        saveTimer = setTimeout(() => saveState(v, s), 400);
+    }
+
+    function flash(kind: 'ok' | 'err', text: string, ms = 6000) {
+        message = { kind, text };
+        clearTimeout(messageTimer);
+        messageTimer = setTimeout(() => (message = null), ms);
+    }
+
+    function goTo(t: number) {
+        const r = setTimestamp(t);
+        timeNote = r.refused
+            ? 'Windy did not accept this time.'
+            : r.clamped
+              ? `Outside the forecast range — the timeline was set to the nearest available time (${fmtTimeShort(r.time, tz)} ${tzl}).`
+              : '';
+        ts = getTimestamp() ?? r.time;
+    }
+
+    function wpLabel(w: WaypointTime | undefined): string {
+        if (!w) {
+            return '—';
+        }
+        return `${w.index + 1}${w.name ? ` ${w.name}` : ''}${w.kind === 'port' ? ' (port)' : ''}`;
+    }
+
+    // ---------- voyage edits (always replace the object so derived values recompute) ----------
+    function touch() {
+        voyage = { ...voyage };
+    }
+
+    /** Selects the clock for display and entry; stored times are not touched. */
+    function setTz(off: UtcOffset) {
+        voyage = { ...voyage, utcOffsetMinutes: off === null ? undefined : off };
+        if (off !== null) {
+            settings = { ...settings, ltOffset: off };
+        }
+    }
+
+    function setVessel() {
+        voyage = { ...voyage, vessel: vessel.trim() || undefined };
+    }
+
+    function setEtd(date: string | null, time: string | null) {
+        const t = parseUtc(date ?? dateInput(voyage.etd, tz), time ?? timeInput(voyage.etd, tz), tz);
+        if (Number.isFinite(t)) {
+            voyage = { ...voyage, etd: t };
+        } else {
+            flash('err', 'Invalid ETD.');
+        }
+    }
+
+    function setDefaultSpeed(v: string) {
+        const n = Number(v);
+        if (n > 0 && n < 100) {
+            voyage = { ...voyage, defaultSpeedKn: n };
+        } else {
+            flash('err', 'Speed must be between 0 and 100 kn.');
+        }
+    }
+
+    function updateWaypoint(i: number, patch: Partial<Waypoint>) {
+        const wps = voyage.waypoints.slice();
+        const w: Waypoint = { ...wps[i], ...patch };
+        for (const k of Object.keys(w) as Array<keyof Waypoint>) {
+            if (w[k] === undefined) {
+                delete w[k];
+            }
+        }
+        wps[i] = w;
+        voyage = { ...voyage, waypoints: wps };
+    }
+
+    function deleteWaypoint(i: number) {
+        const wps = voyage.waypoints.slice();
+        wps.splice(i, 1);
+        voyage = { ...voyage, waypoints: wps, nextWaypoint: null };
+    }
+
+    function insertWaypoint(i: number) {
+        const wps = voyage.waypoints.slice();
+        const a = wps[i];
+        const b = wps[i + 1];
+        let w: Waypoint;
+        if (b) {
+            const dLon = ((((b.lon - a.lon) % 360) + 540) % 360) - 180;
+            w = { lat: (a.lat + b.lat) / 2, lon: normLon(a.lon + dLon / 2) };
+        } else {
+            w = { lat: a.lat, lon: normLon(a.lon + 0.5) };
+        }
+        wps.splice(i + 1, 0, w);
+        voyage = { ...voyage, waypoints: wps, nextWaypoint: null };
+    }
+
+    function applyText(mode: 'replace' | 'append') {
+        void startImport(wpText, 'text box', mode);
+    }
+
+    // ---------- reports ----------
+    function addReport() {
+        repError = '';
+        const time = parseUtc(repDate, repTime, tz);
+        if (!Number.isFinite(time)) {
+            repError = 'Invalid date/time.';
+            return;
+        }
+        const p = parseLatLon(repPos);
+        if (!p.ok) {
+            repError = `Position: ${p.error}`;
+            return;
+        }
+        const speed = repSpeed === null || (repSpeed as unknown) === '' ? undefined : Number(repSpeed);
+        if (speed !== undefined && !(speed > 0 && speed < 100)) {
+            repError = 'Speed must be between 0 and 100 kn.';
+            return;
+        }
+        if (time <= voyage.etd) {
+            repError = 'The report must be after ETD.';
+            return;
+        }
+        if (voyage.reports.some(r => r.time === time)) {
+            repError = 'There is already a report at this time.';
+            return;
+        }
+        voyage = {
+            ...voyage,
+            reports: sortReports([...voyage.reports, { time, lat: p.value.lat, lon: p.value.lon, ...(speed ? { speedKn: speed } : {}) }]),
+            nextWaypoint: null,
+        };
+        repPos = '';
+        repSpeed = null;
+        flash('ok', 'Report added.');
+    }
+
+    function prefillFromShip() {
+        const t = parseUtc(repDate, repTime, tz);
+        if (!track || !Number.isFinite(t)) {
+            return;
+        }
+        repPos = formatLatLon(positionAt(track, t), 1);
+    }
+
+    function deleteReport(i: number) {
+        const reports = voyage.reports.slice();
+        reports.splice(i, 1);
+        voyage = { ...voyage, reports, nextWaypoint: null };
+    }
+
+    function setNextWp(v: string) {
+        voyage = { ...voyage, nextWaypoint: v === '' ? null : Number(v) };
+    }
+
+    // ---------- weather ----------
+    function setWeatherStep(h: number) {
+        settings = { ...settings, weatherStepHours: h as Settings['weatherStepHours'] };
+    }
+
+    function selectRow(d: { time: number; lat: number; lon: number }) {
+        goTo(d.time);
+        layers?.panTo(d.lat, d.lon);
+    }
+
+    // ---------- help ----------
+    function openHelp() {
+        if (help) {
+            return;
+        }
+        help = new HelpModal({ target: document.body, props: { showAtStart: !!settings.helpAtStart } });
+        help.$on('close', closeHelp);
+        help.$on('support', () => {
+            closeHelp();
+            setTab('about');
+        });
+        help.$on('showAtStart', (e: CustomEvent<boolean>) => (settings = { ...settings, helpAtStart: e.detail }));
+        if (!settings.helpSeen) {
+            settings = { ...settings, helpSeen: true };
+        }
+    }
+
+    function closeHelp() {
+        help?.$destroy();
+        help = undefined;
+    }
+
+    // ---------- deviation ----------
+    function setTab(id: TabId) {
+        tab = id;
+        if (id !== 'deviation') {
+            setAddMode(false);
+        }
+    }
+
+    function setDeviation(d: Deviation | undefined) {
+        voyage = d ? { ...voyage, deviation: d } : discardDeviation(voyage);
+    }
+
+    function setAddMode(on: boolean) {
+        addMode = on && !!voyage.deviation;
+        if (addMode) {
+            captureMapClicks(onMapClick);
+        } else {
+            stopCapture();
+            moveIndex = -1;
+        }
+    }
+
+    function onMapClick(p: { lat: number; lon: number }) {
+        const d = voyage.deviation;
+        if (!d) {
+            return;
+        }
+        const pts = d.points.slice();
+        const pt = { lat: p.lat, lon: normLon(p.lon) };
+        if (moveIndex >= 0 && moveIndex < pts.length) {
+            pts[moveIndex] = { ...pts[moveIndex], ...pt };
+            moveIndex = -1;
+        } else {
+            const at = selectedPoint >= 0 && selectedPoint < pts.length ? selectedPoint + 1 : pts.length;
+            pts.splice(at, 0, pt);
+            if (selectedPoint >= 0) {
+                selectedPoint = at;
+            }
+        }
+        setDeviation({ ...d, points: pts });
+    }
+
+    function onDragPoint(i: number, lat: number, lon: number) {
+        const d = voyage.deviation;
+        if (!d || !d.points[i]) {
+            return;
+        }
+        const pts = d.points.slice();
+        pts[i] = { ...pts[i], lat, lon };
+        setDeviation({ ...d, points: pts });
+    }
+
+    function fitDeviation() {
+        if (!devR) {
+            return;
+        }
+        const pts = [devR.departure, ...devR.voyage.waypoints.slice(0, devR.rejoinIndex + 1), ...voyage.waypoints.slice(devR.departure.next, devR.rejoin + 1)];
+        layers?.fitPoints(pts);
+    }
+
+    function applyDev() {
+        const r = applyDeviation(voyage);
+        if (!r.ok) {
+            flash('err', r.error, 10000);
+            return;
+        }
+        setAddMode(false);
+        undoVoyage = r.previous;
+        voyage = r.voyage;
+        selectedPoint = -1;
+        flash('ok', 'The deviation is now the plan. "Undo apply" (Deviation tab) restores the previous plan.', 10000);
+    }
+
+    function undoApply() {
+        if (!undoVoyage) {
+            return;
+        }
+        voyage = undoVoyage;
+        undoVoyage = null;
+        flash('ok', 'Previous plan and deviation restored.');
+    }
+
+    function discardDev() {
+        if (!confirm('Discard the deviation? Its points will be lost (export it first if you need it).')) {
+            return;
+        }
+        setAddMode(false);
+        selectedPoint = -1;
+        voyage = discardDeviation(voyage);
+    }
+
+    function exportDeviation(format: 'rtz' | 'gpx' | 'csv' | 'json') {
+        const ev = deviationExportVoyage(voyage);
+        if (!ev) {
+            flash('err', 'The deviation is not complete.');
+            return;
+        }
+        const base = (ev.name || 'deviation').replace(/[^\w.-]+/g, '_').slice(0, 80);
+        if (format === 'rtz') {
+            downloadText(`${base}.rtz`, toRtz(ev), 'application/xml');
+        } else if (format === 'gpx') {
+            downloadText(`${base}.gpx`, toGpx(ev), 'application/gpx+xml');
+        } else if (format === 'csv') {
+            const t = computeTrack(ev, voyageProblems(ev));
+            downloadText(`${base}.csv`, toCsv(ev, t ? t.waypoints.map((w, i) => (i === 0 ? w.etd : w.eta)) : undefined, tz), 'text/csv');
+        } else {
+            downloadText(`${base}.voyage.json`, JSON.stringify(toExchange(ev), null, 2));
+        }
+    }
+
+    // ---------- forecast for the report (one button) ----------
+    let field: WeatherField | null = null;
+    let fieldLoading: { done: number; total: number } | null = null;
+    let fieldCancelled = false;
+
+    /** Estimated end of the forecast before loading: the selected model's calendar (the report then uses the data). */
+    function estimatedHorizon(): number {
+        return forecastRange()?.end ?? Date.now() + 10 * 86400000;
+    }
+
+    /** The square the weather pictures show: the deviation inside the forecast, plus the chosen margin. */
+    const pictureSquare = (r: ResolvedDeviation, until: number, a: AreaMargin) => squareExtent(deviationExtent(r, until, 0), AREA_MARGIN[a]);
+    $: fieldInfo = devR
+        ? (() => {
+              const out = {} as Record<AreaMargin, { normal: number; fine: number; normalNm: number; fineNm: number; autoFine: boolean }>;
+              for (const a of ['normal', 'wide'] as const) {
+                  const sq = pictureSquare(devR, estimatedHorizon(), a);
+                  const n = chooseSquareGrid(sq, 'normal');
+                  const f = chooseSquareGrid(sq, 'fine');
+                  out[a] = { normal: n.grid.nx * n.grid.ny, fine: f.grid.nx * f.grid.ny, normalNm: Math.round(n.spacingNm), fineNm: Math.round(f.spacingNm), autoFine: n.autoFine };
+              }
+              return out;
+          })()
+        : null;
+
+    const fmtDur = (s: number) => (s < 90 ? `${Math.max(5, Math.ceil(s / 5) * 5)} s` : `${Math.ceil(s / 60)} min`);
+
+    async function makeReport(o: { reason: string; stepHours: number; fuelTPerDay?: number; preparedBy?: string; layers: FrameLayer[]; detail: FieldDetail; area: AreaMargin; frameSteps: number; perPage: PerPage }) {
+        if (!devR || fieldLoading) {
+            return;
+        }
+        if (!o.reason.trim() && !confirm('Reason for deviation is empty — it is the first thing the reader sees. Continue?')) {
+            return;
+        }
+        // Open the window now, inside the click, so pop-up blockers allow it
+        const w = window.open('', '_blank');
+        if (w) {
+            w.document.write('<p style="font:14px sans-serif">Preparing the deviation report… (keep this tab open)</p>');
+        }
+        const base = { stepHours: o.stepHours, reason: o.reason, preparedBy: o.preparedBy, fuelTPerDay: o.fuelTPerDay, tz };
+        const notes: string[] = [];
+        const wx = get(weather);
+        let weatherOpt = wx.loadedAt ? { windModel: wx.windModel, waveModel: wx.waveModel, loadedAt: wx.loadedAt, plan: wx.plan as WxPoint[], dev: wx.dev as WxPoint[] } : undefined;
+        let useField: WeatherField | null = null;
+        const data = reportData(voyage, { ...base, generatedAt: Date.now() });
+        if (typeof data !== 'string') {
+            const H0 = estimatedHorizon();
+            const start = forecastRange()?.start ?? Date.now() - 12 * HOUR;
+            const inRange = (t: number) => t >= start && t <= H0;
+            const rows = data.rows.filter(r => inRange(r.time));
+            const square = pictureSquare(devR, H0, o.area);
+            const choice = o.layers.length ? chooseSquareGrid(square, o.detail) : null;
+            const windM = windModelFor(product || selectedProduct());
+            const waveM = waveModelFor(windM);
+            const lastT = rows.length ? rows[rows.length - 1].time : Date.now();
+            const req = {
+                windModel: windM,
+                waveModel: waveM,
+                days: Math.min(16, Math.max(1, Math.ceil((Math.max(lastT, H0) - Date.now()) / 86400000) + 1)),
+                plan: rows.map(r => ({ time: r.time, lat: r.plan.lat, lon: r.plan.lon })),
+                dev: rows.map(r => ({ time: r.time, lat: r.dev.lat, lon: r.dev.lon })),
+                grid: choice?.grid,
+            };
+            const n = countRequests(req);
+            const end = Math.max(devCmp?.plan.etaRejoin ?? 0, devCmp?.dev.etaRejoin ?? 0);
+            const lines = [
+                `Ship positions: ${n.points} forecast requests (both ships, every ${o.stepHours} h${end > H0 ? `, until the forecast ends ${fmtTimeShort(H0, tz)} ${tzl}` : ''}).`,
+                choice
+                    ? `Weather field: ${n.field} requests (${choice.grid.nx} × ${choice.grid.ny} points, about ${Math.round(choice.spacingNm)} NM apart${choice.autoFine ? '; Fine chosen because Normal would be coarser than 120 NM' : ''}).`
+                    : 'No weather pictures (Wind / Waves not ticked).',
+                choice?.coarse ? `The grid is coarse (${Math.round(choice.spacingNm)} NM): weather systems smaller than that will not show in the pictures.` : '',
+                end > H0 ? 'The deviation continues after the end of the forecast: that part gets positions only.' : '',
+                `Total ${n.total} requests, about ${fmtDur(n.total * 0.6)}. Positions loaded before are reused.`,
+            ].filter(Boolean);
+            const go = n.total === 0 || confirm(`Load the forecast for the deviation report?\n\n${lines.join('\n')}\n\nOK = load, then make the report. Cancel = make the report with what is already loaded.`);
+            if (choice?.coarse) {
+                notes.push(`Weather grid about ${Math.round(choice.spacingNm)} NM: smaller weather systems are not resolved.`);
+            }
+            if (go) {
+                setAddMode(false);
+                fieldCancelled = false;
+                fieldLoading = { done: 0, total: req.plan.length + req.dev.length + (req.grid ? req.grid.nx * req.grid.ny : 0) };
+                try {
+                    const res = await loadReportForecast(req, (done, total) => (fieldLoading = { done, total }), () => fieldCancelled);
+                    weatherOpt = { windModel: windM, waveModel: waveM, loadedAt: res.loadedAt, plan: res.plan, dev: res.dev };
+                    if (res.field) {
+                        field = { ...res.field, extent: square };
+                    }
+                    if (res.cancelled) {
+                        notes.push('Loading the forecast was cancelled: the report uses what had been loaded.');
+                    }
+                    if (res.failed) {
+                        notes.push(`${res.failed} forecast requests failed.`);
+                    }
+                } catch (e) {
+                    console.error(e);
+                    notes.push(`Loading the forecast failed: ${(e as Error).message}`);
+                } finally {
+                    fieldLoading = null;
+                }
+            }
+            const same = (x: WeatherField) => choice && JSON.stringify(x.grid) === JSON.stringify(choice.grid) && JSON.stringify(x.extent) === JSON.stringify(square);
+            useField = field && (same(field) || !choice) ? field : null;
+        }
+        const html = buildDeviationReport(voyage, {
+            ...base,
+            generatedAt: Date.now(),
+            weather: weatherOpt,
+            field: useField ?? undefined,
+            frameLayers: useField ? o.layers : [],
+            frameSteps: o.frameSteps,
+            perPage: o.perPage,
+            forecastUntil: forecastHorizonSeen() || undefined,
+            loadNote: notes.join(' ') || undefined,
+        });
+        if (!w || w.closed) {
+            downloadText(`${fileBase()}_deviation_report.html`, html, 'text/html');
+            flash('ok', 'The browser blocked the new window (or it was closed) — the report was saved as an HTML file. Open it and print to PDF.', 12000);
+            return;
+        }
+        w.document.open();
+        w.document.write(html);
+        w.document.close();
+        setTimeout(() => {
+            try {
+                w.focus();
+                w.print();
+            } catch {
+                /* the user can print from the window */
+            }
+        }, 800);
+    }
+
+    // ---------- import / export ----------
+    function replaceVoyage(v: Voyage, source: string): boolean {
+        const hasContent = voyage.waypoints.length > 0 || voyage.reports.length > 0;
+        if (hasContent && !confirm(`Replace the current voyage with the one from ${source}?\n\n${v.name || 'Unnamed voyage'} — ${v.waypoints.length} waypoints, ${v.reports.length} reports.`)) {
+            return false;
+        }
+        voyage = v;
+        vessel = v.vessel ?? '';
+        undoVoyage = null;
+        selectedPoint = -1;
+        layers?.fit(v);
+        flash('ok', `Voyage loaded from ${source}: ${v.waypoints.length} waypoints, ${v.reports.length} reports.`);
+        tab = 'route';
+        return true;
+    }
+
+    function clearImportInputs() {
+        pasteFallback = false;
+        pasteText = '';
+        wpText = '';
+    }
+
+    /** Every import (file, drop, clipboard, text box) goes through the core pipeline and the preview. */
+    async function startImport(input: Uint8Array | string, source: string, mode: 'replace' | 'append' = 'replace', note = '') {
+        let outcome: ImportOutcome;
+        try {
+            outcome = await importRoute(input, source);
+        } catch (e) {
+            console.error(e);
+            flash('err', `Import failed: ${(e as Error).message}`, 12000);
+            return;
+        }
+        if (!outcome.ok) {
+            flash('err', `${source}: ${outcome.error ?? 'nothing recognised.'}`, 15000);
+            return;
+        }
+        if (outcome.voyage) {
+            if (replaceVoyage(outcome.voyage, source)) {
+                clearImportInputs();
+            }
+            return;
+        }
+        if (outcome.linkToken) {
+            const r = await decodeVoyageToken(outcome.linkToken);
+            if (!r.ok) {
+                flash('err', r.errors.join(' '), 12000);
+                return;
+            }
+            if (replaceVoyage(r.voyage, source)) {
+                clearImportInputs();
+            }
+            return;
+        }
+        if (note) {
+            outcome.notes.unshift(note);
+        }
+        layers?.clearPreview();
+        pending = { outcome, source, mode };
+    }
+
+    function cancelImport() {
+        pending = null;
+        layers?.clearPreview();
+        if (voyage.waypoints.length) {
+            layers?.fit(voyage);
+        }
+    }
+
+    function applyImport(d: { waypoints: Waypoint[]; etd?: number; name?: string }) {
+        if (!pending) {
+            return;
+        }
+        const { mode, source, outcome } = pending;
+        if (mode === 'append') {
+            voyage = { ...voyage, waypoints: [...voyage.waypoints, ...d.waypoints], nextWaypoint: null };
+        } else {
+            voyage = {
+                ...voyage,
+                waypoints: d.waypoints,
+                nextWaypoint: null,
+                ...(d.etd !== undefined ? { etd: d.etd } : {}),
+                ...(d.name ? { name: d.name } : {}),
+            };
+        }
+        pending = null;
+        layers?.clearPreview();
+        layers?.fit(voyage);
+        if (source === 'text box' || source === 'pasted text') {
+            clearImportInputs();
+        }
+        flash('ok', `${d.waypoints.length} waypoints ${mode === 'append' ? 'appended' : 'imported'} from ${source} (${outcome.format}).`);
+        tab = 'route';
+    }
+
+    async function pasteVoyage() {
+        let text: string;
+        try {
+            text = await navigator.clipboard.readText();
+        } catch {
+            pasteFallback = true;
+            return;
+        }
+        await startImport(text, 'clipboard');
+    }
+
+    async function importFile(file: File, count: number) {
+        if (file.size > 20_000_000) {
+            flash('err', 'File too large.');
+            return;
+        }
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        await startImport(bytes, file.name, 'replace', count > 1 ? `${count} files were selected; only the first, ${file.name}, is imported.` : '');
+    }
+
+    async function onFile(e: Event) {
+        const input = e.currentTarget as HTMLInputElement;
+        const files = input.files ? Array.from(input.files) : [];
+        input.value = '';
+        if (files.length) {
+            await importFile(files[0], files.length);
+        }
+    }
+
+    async function onDrop(e: DragEvent) {
+        dragOver = false;
+        const files = e.dataTransfer?.files ? Array.from(e.dataTransfer.files) : [];
+        if (files.length) {
+            await importFile(files[0], files.length);
+            return;
+        }
+        const text = e.dataTransfer?.getData('text/plain') ?? '';
+        if (text.trim()) {
+            await startImport(text, 'dropped text');
+        }
+    }
+
+    const fileBase = () => (voyage.name || 'voyage').replace(/[^\w.-]+/g, '_').slice(0, 60);
+
+    function exportJson() {
+        downloadText(`${fileBase()}.voyage.json`, JSON.stringify(toExchange(voyage), null, 2));
+    }
+
+    async function copyJson() {
+        const ok = await copyText(JSON.stringify(toExchange(voyage), null, 2));
+        flash(ok ? 'ok' : 'err', ok ? 'Voyage JSON copied.' : 'Copy failed.');
+    }
+
+    function exportRoute(kind: 'rtz' | 'gpx') {
+        if (kind === 'rtz') {
+            downloadText(`${fileBase()}.rtz`, toRtz(voyage), 'application/xml');
+        } else {
+            downloadText(`${fileBase()}.gpx`, toGpx(voyage), 'application/gpx+xml');
+        }
+    }
+
+    async function copyCsv() {
+        const ok = await copyText(toCsv(voyage, track ? track.waypoints.map((w, i) => (i === 0 ? w.etd : w.eta)) : undefined, tz));
+        flash(ok ? 'ok' : 'err', ok ? 'Route copied as CSV.' : 'Copy failed.');
+    }
+
+    async function copyLink() {
+        let token = await encodeVoyageToken(voyage, true);
+        linkNote = '';
+        if (voyage.deviation && DEEP_LINK_BASE.length + token.length > MAX_LINK_LENGTH) {
+            token = await encodeVoyageToken(discardDeviation(voyage), true);
+            linkNote = 'The deviation made the link too long and was left out — share the voyage JSON to include it.';
+        }
+        const url = DEEP_LINK_BASE + token;
+        const ok = await copyText(url);
+        linkInfo = `${linkNote ? `${linkNote} ` : ''}${ok ? 'Copied' : 'Copy failed'}: ${url.length} characters.${url.length > 7500 ? ' Too long: windy.com rejects request paths over about 8,100 characters (HTTP 414) — use the JSON file instead.' : ''} The link opens the plugin only where it is installed (deep linking is not verified yet).`;
+    }
+
+    function newVoyage() {
+        if ((voyage.waypoints.length || voyage.reports.length) && !confirm('Start a new voyage? The current voyage will be cleared (export it first if you need it).')) {
+            return;
+        }
+        setAddMode(false);
+        undoVoyage = null;
+        voyage = emptyVoyage();
+        vessel = '';
+        wpText = '';
+        textOpen = true;
+        tab = 'route';
+    }
+
+    async function handleLinkToken(token: string) {
+        if (!token || token === settings.lastLinkToken) {
+            return;
+        }
+        const r = await decodeVoyageToken(token);
+        if (!r.ok) {
+            flash('err', `Voyage link: ${r.errors.join(' ')}`, 12000);
+            return;
+        }
+        if (replaceVoyage(r.voyage, 'the link')) {
+            settings = { ...settings, lastLinkToken: token };
+        }
+    }
+
+    /** Called by Windy when the plugin opens; `params.v` is the voyage token from the router path, if any. */
+    export const onopen = (params: unknown) => {
+        const v = params && typeof params === 'object' ? (params as Record<string, unknown>).v : undefined;
+        if (typeof v === 'string' && v.length > 1) {
+            void handleLinkToken(v);
+        }
+    };
+
+    onMount(() => {
+        layers = new VoyageLayers();
+        layers.setHandlers({ onDragPoint, onClickPoint: i => (selectedPoint = selectedPoint === i ? -1 : i) });
+        ts = getTimestamp() ?? Date.now();
+        product = selectedProduct() ?? '';
+        unsubscribers.push(onTimestamp(t => (ts = t)));
+        unsubscribers.push(onProduct(p => (product = p)));
+        if (voyage.waypoints.length) {
+            layers.fit(voyage);
+        }
+        if (helpAtStart) {
+            openHelp();
+        }
+    });
+
+    onDestroy(() => {
+        closeHelp();
+        stopCapture();
+        cancelWeather();
+        unsubscribers.forEach(u => u());
+        clearTimeout(messageTimer);
+        clearTimeout(saveTimer);
+        saveState(voyage, settings);
+        layers?.destroy();
+        layers = undefined;
+    });
+</script>
+
+<style lang="less">
+    .vt {
+        font-size: 13px;
+        padding-bottom: 40px;
+        input,
+        select,
+        textarea {
+            font-size: 12px;
+            padding: 3px 5px;
+            background: rgba(0, 0, 0, 0.35);
+            color: #fff;
+            border: 1px solid rgba(255, 255, 255, 0.22);
+            border-radius: 3px;
+            box-sizing: border-box;
+        }
+        textarea {
+            width: 100%;
+            font-family: monospace;
+        }
+        code {
+            font-size: 11px;
+            opacity: 0.9;
+        }
+    }
+    .vt__status {
+        background: rgba(0, 0, 0, 0.3);
+        border-radius: 4px;
+        padding: 6px 8px;
+        margin-bottom: 8px;
+        line-height: 1.45;
+        font-size: 12px;
+    }
+    .vt__statusline {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+    }
+    .tag {
+        font-size: 11px;
+        padding: 0 6px;
+        border-radius: 8px;
+        background: rgba(255, 255, 255, 0.15);
+    }
+    .tag--under-way {
+        background: #2e7d32;
+    }
+    .tag--in-port {
+        background: #c62828;
+    }
+    .tag--arrived {
+        background: #1565c0;
+    }
+    .vt__timeline {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 3px;
+        margin-top: 6px;
+    }
+    .vt__sep {
+        width: 6px;
+    }
+    .vt__b {
+        font-size: 11px;
+        padding: 2px 6px;
+        border: 0;
+        border-radius: 3px;
+        background: rgba(255, 255, 255, 0.15);
+        color: inherit;
+        cursor: pointer;
+        &:hover {
+            background: rgba(255, 255, 255, 0.28);
+        }
+        &:disabled {
+            opacity: 0.4;
+            cursor: default;
+        }
+    }
+    .vt__follow {
+        display: inline-flex;
+        gap: 4px;
+        align-items: center;
+        margin-top: 5px;
+    }
+    .vt__tabs {
+        display: flex;
+        gap: 2px;
+        margin-bottom: 8px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.2);
+    }
+    .vt__tab {
+        flex: 1 1 auto;
+        min-width: 0;
+        padding: 5px 2px;
+        white-space: nowrap;
+        background: none;
+        border: 0;
+        color: inherit;
+        opacity: 0.7;
+        cursor: pointer;
+        font-size: 13px;
+        &.active {
+            opacity: 1;
+            border-bottom: 2px solid #ffb02e;
+            font-weight: bold;
+        }
+    }
+    .vt__grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 6px 8px;
+        margin-bottom: 8px;
+        label {
+            display: flex;
+            flex-direction: column;
+            font-size: 11px;
+            opacity: 0.95;
+            gap: 2px;
+        }
+        .wide {
+            grid-column: span 2;
+        }
+    }
+    .vt__row {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+        align-items: center;
+        margin: 6px 0;
+    }
+    .vt__block {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        margin: 8px 0;
+        font-size: 12px;
+    }
+    .vt__summary {
+        font-size: 12px;
+        margin: 4px 0 8px;
+        padding: 4px 6px;
+        background: rgba(255, 255, 255, 0.07);
+        border-radius: 3px;
+    }
+    .vt__details {
+        margin: 6px 0;
+        summary {
+            cursor: pointer;
+            font-size: 12px;
+            margin-bottom: 4px;
+        }
+    }
+    .vt__hint,
+    .vt__muted {
+        font-size: 11px;
+        opacity: 0.75;
+        margin: 4px 0;
+    }
+    .vt__note {
+        color: #ffd36b;
+        font-size: 11px;
+        margin: 3px 0;
+    }
+    .vt__err {
+        color: #ff8a80;
+        font-size: 11px;
+        margin: 2px 0;
+    }
+    .vt__msg {
+        padding: 5px 8px;
+        border-radius: 3px;
+        margin-bottom: 8px;
+        font-size: 12px;
+    }
+    .vt__msg--ok {
+        background: rgba(46, 125, 50, 0.6);
+    }
+    .vt__msg--err {
+        background: rgba(198, 40, 40, 0.6);
+    }
+    .vt__table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 11px;
+        margin: 6px 0;
+        th,
+        td {
+            text-align: left;
+            padding: 3px 4px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+        }
+    }
+    .vt__section {
+        margin-bottom: 12px;
+    }
+    .vt__h {
+        font-weight: bold;
+        margin-bottom: 4px;
+    }
+    .vt__file {
+        position: relative;
+        overflow: hidden;
+        input {
+            position: absolute;
+            inset: 0;
+            opacity: 0;
+            cursor: pointer;
+        }
+    }
+    .vt--drop {
+        outline: 2px dashed #ffb02e;
+        outline-offset: -4px;
+    }
+    .vt__tzrow {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        align-items: center;
+        gap: 4px;
+        margin-top: 5px;
+        .vt__follow {
+            margin-top: 0;
+        }
+    }
+    .vt__tzsel {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        font-size: 11px;
+        select {
+            font-size: 11px;
+            padding: 1px 3px;
+        }
+    }
+    .vt__b--on {
+        background: #ffb02e !important;
+        color: #000 !important;
+    }
+    .vt__tz {
+        font-size: 11px;
+        opacity: 0.8;
+    }
+    .vt__support {
+        margin-top: 14px;
+        padding-top: 8px;
+        border-top: 1px solid rgba(255, 255, 255, 0.15);
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 3px;
+    }
+    .vt__qr {
+        display: block;
+        margin-top: 4px;
+    }
+    .vt__link {
+        color: #ffb02e;
+        font-size: 12px;
+    }
+    .vt__abouthead {
+        font-size: 16px;
+        font-weight: bold;
+    }
+    .vt__p {
+        margin: 0 0 6px;
+        line-height: 1.4;
+    }
+    .vt__ul {
+        margin: 0 0 10px;
+        padding-left: 18px;
+        list-style: disc;
+        li {
+            margin: 2px 0;
+            line-height: 1.35;
+        }
+    }
+    .vt__guide {
+        display: block;
+        width: 100%;
+        font-weight: bold;
+    }
+    .vt__news {
+        margin-top: 10px;
+        font-size: 12px;
+    }
+    .vt__tab--dev {
+        color: #ff4fd8;
+    }
+    .vt__devline {
+        margin-top: 2px;
+    }
+    .vt__d {
+        background: #ff4fd8;
+        color: #000;
+        font-weight: bold;
+        padding: 0 3px;
+        border-radius: 2px;
+    }
+    .vt__about {
+        margin-top: 16px;
+    }
+    .mono {
+        font-family: monospace;
+    }
+    .nowrap {
+        white-space: nowrap;
+    }
+</style>

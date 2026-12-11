@@ -1,0 +1,93 @@
+/* "How to install Voyage Tracker in Windy" — A4 portrait, printed by scripts/install-guide.mjs */
+@page { size: A4 portrait; margin: 0; }
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+    font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+    font-size: 11.5pt;
+    line-height: 1.32;
+    color: #1b1b1b;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+}
+.page {
+    position: relative;
+    width: 210mm;
+    height: 297mm;
+    padding: 11mm 13mm 13mm;
+    overflow: hidden;
+    page-break-after: always;
+    break-after: page;
+}
+.page:last-child { page-break-after: auto; break-after: auto; }
+
+/* header */
+.head { border-bottom: 1.2mm solid #c62828; padding-bottom: 3mm; margin-bottom: 3.5mm; }
+.head h1 { font-size: 23pt; line-height: 1.1; margin: 0 0 2mm; letter-spacing: -0.2pt; }
+.head .what { margin: 0; font-size: 11.5pt; }
+.need { margin: 0 0 3mm; padding: 2.2mm 3.5mm; background: #fff4d6; border-radius: 2mm; font-size: 11.5pt; }
+.need b { white-space: nowrap; }
+.cont { font-size: 10pt; color: #666; margin: 0 0 3mm; }
+
+/* steps */
+.step {
+    display: grid;
+    grid-template-columns: 11mm 1fr auto;
+    column-gap: 4mm;
+    align-items: start;
+    padding: 2.9mm 0;
+    border-bottom: 0.3mm solid #ddd;
+}
+.step:last-of-type { border-bottom: 0; }
+.num {
+    width: 11mm; height: 11mm; border-radius: 50%;
+    background: #ffd600; border: 0.6mm solid #000;
+    font: bold 17pt/9.8mm Arial, sans-serif; text-align: center;
+}
+.txt h2 { font-size: 14pt; line-height: 1.2; margin: 0.8mm 0 1.6mm; }
+.txt p { margin: 0 0 1.6mm; }
+.ui { font-weight: bold; white-space: nowrap; }
+.ui-wrap { font-weight: bold; }
+.en { font-weight: normal; color: #555; }
+.alt { color: #444; font-size: 10.5pt; }
+.url { font-family: Menlo, Consolas, monospace; font-size: 9.5pt; color: #333; }
+
+.shot { position: relative; display: block; }
+.shot img { display: block; width: 100%; height: auto; border-radius: 1.2mm; box-shadow: 0 0 0 0.25mm #888; }
+.shot svg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; }
+
+.below { grid-column: 2 / 4; }
+.linkbox {
+    margin: 2mm 0 0; padding: 2mm 2.5mm;
+    border: 0.5mm solid #c62828; border-radius: 1.5mm; background: #fff;
+    font-family: Menlo, Consolas, monospace; font-size: 9.5pt; line-height: 1.35;
+    word-break: break-all; user-select: all;
+}
+.linkbox a { color: #0b4fa8; text-decoration: none; }
+
+.note {
+    margin-top: 2mm; padding: 2.2mm 3mm;
+    background: #eef5fb; border-left: 1.2mm solid #2a6fb0; border-radius: 1mm;
+    font-size: 10.5pt;
+}
+.note b:first-child { display: block; margin-bottom: 0.6mm; }
+
+/* good to know */
+.good {
+    margin-top: 3mm; padding: 3mm 4mm 2mm;
+    border: 0.4mm solid #bbb; border-radius: 2mm; background: #f7f7f7;
+    font-size: 10.5pt;
+}
+.good h3 { margin: 0 0 1.8mm; font-size: 13pt; }
+.good ul { margin: 0; padding-left: 4.5mm; }
+.good li { margin: 0 0 1.4mm; }
+.nav { font-weight: bold; color: #b00020; }
+
+/* footer */
+.foot {
+    position: absolute; left: 13mm; right: 13mm; bottom: 6mm;
+    display: flex; justify-content: space-between; gap: 6mm;
+    font-size: 8pt; color: #777;
+}
+.support { font-size: 9pt; color: #555; margin-top: 2.5mm; }
+.support a { color: #555; }

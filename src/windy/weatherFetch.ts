@@ -1,0 +1,167 @@
+/**
+ * Weather along the route via `@windy/fetch` `getPointForecastData`.
+ *
+ * Field names follow the typings in @windycom/plugin-devtools (types/node-forecast-v3.d.ts):
+ *   data.ts[] (ms), data.wind[] (m/s), data.windGust[] (m/s), data.windDir[] (deg, from),
+ *   wave models (WavesDataHash2): data.waves[] (m), data.wavesDir[], data.wavesPeriod[] (s),
+ *   data.swell1[] / swell1Dir[] / swell1Period[] (primary swell), optional data.swell[] …
+ * Every field is read defensively; anything missing shows as "—".
+ */
+import { getPointForecastData } from '@windy/fetch';
+
+import { nearestStep, valueAt } from '../core/weather';
+import type { WaveCell, WindCell } from '../core/weather';
+
+export type { WaveCell, WindCell };
+import type { SampleRow } from '../core/track';
+
+type PointProducts = Parameters<typeof getPointForecastData>[0];
+
+type Series = Record<string, ArrayLike<number | null> | undefined> & { ts?: ArrayLike<number> };
+
+export interface WeatherRow extends SampleRow {
+    wind?: WindCell;
+    waves?: WaveCell;
+    windError?: string;
+    waveError?: string;
+}
+
+const GRID = 0.25;
+const roundGrid = (v: number) => Math.round(v / GRID) * GRID;
+
+/** Cache by model and rounded position; a series asked for more days serves requests for fewer. */
+const cache = new Map<string, { days: number; value: Series | Error }>();
+/** Last forecast time with values seen in any loaded series (wind or waves), UTC ms */
+let horizonSeen = 0;
+
+function key(model: string, lat: number, lon: number): string {
+    return `${model}:${roundGrid(lat).toFixed(2)}:${roundGrid(lon).toFixed(2)}`;
+}
+
+const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
+
+/** True when a request for this point would be answered from the cache. */
+export function isCached(model: string, lat: number, lon: number, days: number): boolean {
+    const hit = cache.get(key(model, lat, lon));
+    return !!hit && hit.days >= days;
+}
+
+/** Last time with forecast values among the series loaded so far (0 = none). */
+export function forecastHorizonSeen(): number {
+    return horizonSeen;
+}
+
+function lastWithValues(s: Series): number {
+    const ts = s.ts!;
+    for (let i = ts.length - 1; i >= 0; i--) {
+        if (typeof s.wind?.[i] === 'number' || typeof s.waves?.[i] === 'number') {
+            return ts[i];
+        }
+    }
+    return 0;
+}
+
+export async function loadSeries(model: string, lat: number, lon: number, days: number): Promise<{ series?: Series; error?: string; cached: boolean }> {
+    const k = key(model, lat, lon);
+    const hit = cache.get(k);
+    if (hit && hit.days >= days) {
+        return hit.value instanceof Error ? { error: hit.value.message, cached: true } : { series: hit.value, cached: true };
+    }
+    try {
+        const payload = await getPointForecastData(
+            model as PointProducts,
+            { lat: roundGrid(lat), lon: roundGrid(lon), step: 3, days, extended: true },
+            null,
+        );
+        const data = (payload as unknown as { data?: { data?: Series } })?.data?.data;
+        if (!data || !data.ts || !data.ts.length) {
+            const e = new Error('no data');
+            cache.set(k, { days, value: e });
+            return { error: e.message, cached: false };
+        }
+        cache.set(k, { days, value: data });
+        horizonSeen = Math.max(horizonSeen, lastWithValues(data));
+        return { series: data, cached: false };
+    } catch (e) {
+        const msg = e instanceof Error ? e.message : typeof e === 'object' && e && 'status' in e ? `HTTP ${(e as { status: unknown }).status}` : String(e);
+        // Do not cache failures permanently: a later refresh may succeed
+        return { error: msg || 'request failed', cached: false };
+    }
+}
+
+export function windAt(s: Series, t: number): WindCell | undefined {
+    const i = nearestStep(s.ts!, t);
+    if (i < 0) {
+        return undefined;
+    }
+    return { ms: valueAt(s.wind, i), gustMs: valueAt(s.windGust, i), dir: valueAt(s.windDir, i) };
+}
+
+export function wavesAt(s: Series, t: number): WaveCell | undefined {
+    const i = nearestStep(s.ts!, t);
+    if (i < 0) {
+        return undefined;
+    }
+    const swellH = valueAt(s.swell1, i) ?? valueAt(s.swell, i);
+    const fromSwell1 = valueAt(s.swell1, i) !== undefined;
+    return {
+        h: valueAt(s.waves, i),
+        dir: valueAt(s.wavesDir, i),
+        period: valueAt(s.wavesPeriod, i),
+        swellH,
+        swellDir: fromSwell1 ? valueAt(s.swell1Dir, i) : valueAt(s.swellDir, i),
+        swellPeriod: fromSwell1 ? valueAt(s.swell1Period, i) : valueAt(s.swellPeriod, i),
+    };
+}
+
+export interface FetchProgress {
+    done: number;
+    total: number;
+}
+
+/**
+ * Fills weather for the rows: sequential requests, small delay between network requests,
+ * cache by (model, rounded position). `isCancelled` is checked between requests.
+ */
+export async function fetchWeather(
+    rows: SampleRow[],
+    windModel: string,
+    waveModel: string,
+    days: number,
+    onProgress: (p: FetchProgress, rows: WeatherRow[]) => void,
+    isCancelled: () => boolean,
+): Promise<WeatherRow[]> {
+    const out: WeatherRow[] = rows.map(r => ({ ...r }));
+    const total = rows.length * 2;
+    let done = 0;
+    for (const row of out) {
+        for (const kind of ['wind', 'waves'] as const) {
+            if (isCancelled()) {
+                return out;
+            }
+            const model = kind === 'wind' ? windModel : waveModel;
+            const r = await loadSeries(model, row.lat, row.lon, days);
+            if (r.series) {
+                if (kind === 'wind') {
+                    row.wind = windAt(r.series, row.time);
+                } else {
+                    row.waves = wavesAt(r.series, row.time);
+                }
+            } else if (kind === 'wind') {
+                row.windError = r.error;
+            } else {
+                row.waveError = r.error;
+            }
+            done++;
+            onProgress({ done, total }, out);
+            if (!r.cached) {
+                await sleep(150);
+            }
+        }
+    }
+    return out;
+}
+
+export function clearWeatherCache(): void {
+    cache.clear();
+}

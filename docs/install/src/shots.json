@@ -1,0 +1,247 @@
+{
+ "captured": "2026-12-11T15:19:12.308Z",
+ "windyVersion": "",
+ "languages": {
+  "en": {
+   "shots": {
+    "login": {
+     "file": "step1-login.png",
+     "w": 422,
+     "h": 115,
+     "callouts": [
+      {
+       "rect": {
+        "x": 331,
+        "y": 16,
+        "w": 75,
+        "h": 20
+       }
+      }
+     ]
+    },
+    "menu": {
+     "file": "step2-menu.png",
+     "w": 538,
+     "h": 125,
+     "callouts": [
+      {
+       "rect": {
+        "x": 340.5,
+        "y": 26,
+        "w": 181.5,
+        "h": 28.2
+       }
+      }
+     ]
+    },
+    "gallery": {
+     "file": "step3-gallery.png",
+     "w": 400,
+     "h": 244,
+     "callouts": [
+      {
+       "rect": {
+        "x": 57,
+        "y": 142,
+        "w": 318,
+        "h": 32
+       }
+      }
+     ]
+    },
+    "url": {
+     "file": "step4-url.png",
+     "w": 370,
+     "h": 106,
+     "callouts": [
+      {
+       "rect": {
+        "x": 24,
+        "y": 39.2,
+        "w": 322,
+        "h": 25.2
+       }
+      }
+     ]
+    },
+    "install": {
+     "file": "step5-install.png",
+     "w": 370,
+     "h": 300,
+     "callouts": [
+      {
+       "rect": {
+        "x": 87.5,
+        "y": 248.4,
+        "w": 195,
+        "h": 27
+       }
+      }
+     ]
+    }
+   },
+   "ui": {
+    "pageLang": "en",
+    "pageTitle": "Windy: Install Windy plugin",
+    "login": "Login",
+    "menu": "Menu",
+    "installWindyPlugin": "Install Windy Plugin",
+    "loadUrl": "Load plugin directly from URL",
+    "galleryTitle": "Windy Plugins",
+    "urlLabel": "URL of the plugin",
+    "installUntrusted": "Install untrusted plugin",
+    "warning": "Installing plugins from untrusted sources can be dangerous. Install plugins only from sources you trust.",
+    "example": "Example: https://windy-plugins.com/6565/windy-plugin-untrusted/1.5.3/plugin.min.js",
+    "prefilled": "https://windy-plugins.com/",
+    "lang": {
+     "PLUGINS_INSTALLED": "Your plugin was installed and added to the main menu",
+     "PLUGINS_ERROR_INSTALLING": "Error installing plugin",
+     "PLUGINS_UNINSTALL": "Uninstall plugin",
+     "PLUGINS_CONFIRM_UNINSTALL": "Are you sure you want to uninstall this plugin?",
+     "OPEN_PLUGIN": "Open plugin",
+     "MSG_EXTERNAL_PLUGIN_UPDATE_AVAILABLE": "New version of the plugin {{title}} is available. Do you want to update?",
+     "YES": "Yes",
+     "NO": "No",
+     "PLUGINS_LOAD_URL": "Load plugin directly from URL",
+     "PLUGINS_URL": "URL of the plugin",
+     "PLUGINS_INSTALL_UNTRUSTED": "Install untrusted plugin",
+     "PLUGINS_UNTRUSTED": "Installing plugins from untrusted sources can be dangerous. Install plugins only from sources you trust."
+    }
+   }
+  },
+  "ru": {
+   "shots": {
+    "login": {
+     "file": "step1-login.png",
+     "w": 427,
+     "h": 115,
+     "callouts": [
+      {
+       "rect": {
+        "x": 331.1,
+        "y": 16,
+        "w": 79.9,
+        "h": 20
+       }
+      }
+     ]
+    },
+    "menu": {
+     "file": "step2-menu.png",
+     "w": 543,
+     "h": 125,
+     "callouts": [
+      {
+       "rect": {
+        "x": 345.5,
+        "y": 26,
+        "w": 181.5,
+        "h": 28.2
+       }
+      }
+     ]
+    },
+    "gallery": {
+     "file": "step3-gallery.png",
+     "w": 400,
+     "h": 244,
+     "callouts": [
+      {
+       "rect": {
+        "x": 57,
+        "y": 142,
+        "w": 318,
+        "h": 32
+       }
+      }
+     ]
+    },
+    "url": {
+     "file": "step4-url.png",
+     "w": 370,
+     "h": 106,
+     "callouts": [
+      {
+       "rect": {
+        "x": 24,
+        "y": 39.2,
+        "w": 322,
+        "h": 25.2
+       }
+      }
+     ]
+    },
+    "install": {
+     "file": "step5-install.png",
+     "w": 370,
+     "h": 360,
+     "callouts": [
+      {
+       "rect": {
+        "x": 35.6,
+        "y": 308.4,
+        "w": 298.8,
+        "h": 27
+       }
+      }
+     ]
+    }
+   },
+   "ui": {
+    "pageLang": "ru",
+    "pageTitle": "Windy: Install Windy plugin",
+    "login": "Войти",
+    "menu": "Меню",
+    "installWindyPlugin": "Установите Плагин Windy",
+    "loadUrl": "Загрузить плагин напрямую по URL",
+    "galleryTitle": "Windy Plugins",
+    "urlLabel": "URL плагина",
+    "installUntrusted": "Установить непроверенный плагин",
+    "warning": "Установка плагинов из недоверенных источников может быть опасна. Устанавливайте плагины только из проверенных источников.",
+    "example": "Example: https://windy-plugins.com/6565/windy-plugin-untrusted/1.5.3/plugin.min.js",
+    "prefilled": "https://windy-plugins.com/",
+    "lang": {
+     "PLUGINS_INSTALLED": "Ваш плагин установлен и добавлен в главное меню",
+     "PLUGINS_ERROR_INSTALLING": "Ошибка при установке плагина",
+     "PLUGINS_UNINSTALL": "Удалить плагин",
+     "PLUGINS_CONFIRM_UNINSTALL": "Вы уверены, что хотите удалить этот плагин?",
+     "OPEN_PLUGIN": "Открыть плагин",
+     "MSG_EXTERNAL_PLUGIN_UPDATE_AVAILABLE": "Доступна новая версия плагина {{title}}. Хотите обновить?",
+     "YES": "Да",
+     "NO": "Нет",
+     "PLUGINS_LOAD_URL": "Загрузить плагин напрямую по URL",
+     "PLUGINS_URL": "URL плагина",
+     "PLUGINS_INSTALL_UNTRUSTED": "Установить непроверенный плагин",
+     "PLUGINS_UNTRUSTED": "Установка плагинов из недоверенных источников может быть опасна. Устанавливайте плагины только из проверенных источников."
+    }
+   }
+  }
+ },
+ "plugin": {
+  "file": "step6-plugin.png",
+  "w": 460,
+  "h": 550,
+  "callouts": [
+   {
+    "rect": {
+     "x": 379.765625,
+     "y": 182.5,
+     "w": 68.234375,
+     "h": 27
+    },
+    "n": "a"
+   },
+   {
+    "rect": {
+     "x": 12,
+     "y": 511.359375,
+     "w": 436,
+     "h": 24.1875
+    },
+    "n": "b"
+   }
+  ],
+  "guideText": "How to use — illustrated guide",
+  "aboutText": "About"
+ }
+}
