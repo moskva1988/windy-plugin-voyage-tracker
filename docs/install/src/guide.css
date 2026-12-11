@@ -60,7 +60,7 @@ body {
 .linkbox {
     margin: 2mm 0 0; padding: 2mm 2.5mm;
     border: 0.5mm solid #c62828; border-radius: 1.5mm; background: #fff;
-    font-family: Menlo, Consolas, monospace; font-size: 9.5pt; line-height: 1.35;
+    font-family: Menlo, Consolas, monospace; font-size: 8.6pt; line-height: 1.35; white-space: nowrap;
     word-break: break-all; user-select: all;
 }
 .linkbox a { color: #0b4fa8; text-decoration: none; }
