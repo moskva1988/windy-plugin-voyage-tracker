@@ -266,6 +266,13 @@ window.W = {
   singleclick: { singleclick: { on() {}, off() {} }, register() {}, release() {} },
 };
 
+// ---------- version file (no network): the published version, or a newer one with #update ----------
+const LATEST = v => ({ version: v, installUrl: 'https://windy-plugins.com/18311901/windy-plugin-voyage-tracker/' + v + '/plugin.min.js', released: '2027-08-12', notes: 'Update check in About' });
+const realFetch = window.fetch.bind(window);
+window.fetch = (u, o) => /raw\.githubusercontent\.com/.test(String(u))
+  ? (flags.includes('offline') ? Promise.reject(new TypeError('Failed to fetch')) : Promise.resolve(new Response(JSON.stringify(LATEST(flags.includes('update') ? '0.2.2' : '0.2.0')), { status: 200 })))
+  : realFetch(u, o);
+
 // ---------- demo voyage ----------
 const voyage = { format: 'voyage-tracker', version: 1, name: 'Singapore – Hong Kong', vessel: 'MV Example', etd: '2027-08-12T06:00:00Z', defaultSpeedKn: 14,
   waypoints: [

@@ -78,6 +78,19 @@
         {#if horizonNote}<div class="vt__note">{horizonNote}</div>{/if}
     </div>
 
+    {#if stripVisible && newer}
+        <UpdateStrip
+            latest={newer}
+            phase={updPhase}
+            copied={updCopied}
+            needLogin={updNeedLogin}
+            on:update={doUpdate}
+            on:dismiss={() => setUpd({ dismissed: newer?.version })}
+            on:plugins={openWindyPlugins}
+            on:close={closeManual}
+        />
+    {/if}
+
     <!-- Tabs -->
     <div class="vt__tabs">
         {#each TABS as t}
@@ -282,6 +295,16 @@
         <div class="vt__section">
             <div class="vt__abouthead">{title}</div>
             <div class="vt__hint">Version {config.version}{BUILD_DATE ? ` · built ${BUILD_DATE}` : ''}</div>
+            <div class="vt__updrow">
+                {#if newer}
+                    <b title={newer.notes ?? ''}>New version {newer.version}</b>
+                    <button class="vt__b vt__b--upd" on:click={doUpdate} disabled={updPhase === 'updating'}>{updPhase === 'updating' ? 'Updating…' : 'Update'}</button>
+                {:else if upd.checkedAt}
+                    <span>Up to date · {dateInput(upd.checkedAt)}</span>
+                {/if}
+                <button class="vt__linkbtn" on:click={() => runCheck(true)} disabled={checking}>{checkLabel || 'Check now'}</button>
+            </div>
+            {#if newer?.notes}<div class="vt__hint">{newer.notes}</div>{/if}
             <div class="vt__hint">Free and open source (MIT)</div>
         </div>
         <div class="vt__section">
@@ -325,7 +348,8 @@
         <div class="vt__hint vt__about">
             Not for navigation — always use official charts and publications.<br />
             Forecast data © Windy.com and the model providers.<br />
-            Distances on WGS84: RL = rhumb line, GC = great circle (geodesic). Times in UTC or the ship's clock selected above (stored in UTC).
+            Distances on WGS84: RL = rhumb line, GC = great circle (geodesic). Times in UTC or the ship's clock selected above (stored in UTC).<br />
+            Checks GitHub once a day for a new version.
             {#if config.repository && !config.repository.includes('OWNER')}
                 <br /><a class="vt__link" href={config.repository} target="_blank" rel="noopener noreferrer">{config.repository.replace(/^https?:\/\//, '')}</a>
             {/if}
@@ -340,6 +364,7 @@
     import DeviationPanel from './components/DeviationPanel.svelte';
     import HelpModal from './components/HelpModal.svelte';
     import ImportPreview from './components/ImportPreview.svelte';
+    import UpdateStrip from './components/UpdateStrip.svelte';
     import WaypointList from './components/WaypointList.svelte';
     import WeatherPanel from './components/WeatherPanel.svelte';
     import config from './pluginConfig';
@@ -375,7 +400,11 @@
         parseUtc,
         timeInput,
     } from './lib/format';
-    import { copyText, downloadText, loadState, noShortcuts, saveState } from './lib/storage';
+    import { copyText, downloadText, loadState, noShortcuts, patchStoredUpdate, saveState } from './lib/storage';
+    import { availableUpdate, isCheckDue, isNewer, showStrip } from './core/update';
+    import type { UpdateState } from './core/update';
+    import { fetchLatest } from './lib/update';
+    import { openWindyPlugins, startUpdate } from './windy/pluginInstall';
     import { NEWS_URL, SUPPORT_LABEL, SUPPORT_LINK_URL, SUPPORT_QR_URL } from './lib/support';
     import { BUILD_DATE } from './lib/build';
     import { SUPPORT_QR_PATH, SUPPORT_QR_SIZE } from './lib/supportQr.generated';
@@ -477,6 +506,98 @@
     $: tzl = offsetLabel(tz);
     $: horizonNote = computeHorizonNote(track, product, tz);
     $: scheduleSave(voyage, settings);
+
+    // ---------- new version (core/update.ts, lib/update.ts) ----------
+    let updPhase: 'offer' | 'updating' | 'manual' = 'offer';
+    let updCopied = false;
+    let updNeedLogin = false;
+    let checking = false;
+    let checkLabel = '';
+    let checkTimer: ReturnType<typeof setTimeout> | undefined;
+    let destroyed = false;
+    /** Saved and closing for the in-app update: onDestroy must not overwrite the stored update state */
+    let closingForUpdate = false;
+    $: upd = settings.update ?? {};
+    $: newer = availableUpdate(upd, config.version);
+    $: stripVisible = !!newer && (updPhase !== 'offer' || showStrip(upd, config.version));
+
+    function setUpd(patch: Partial<UpdateState>) {
+        if (destroyed) {
+            patchStoredUpdate(patch);
+            return;
+        }
+        settings = { ...settings, update: { ...(settings.update ?? {}), ...patch } };
+    }
+
+    /** Automatic check at most once a day (`force` = "Check now"). Failures are silent. */
+    async function runCheck(force: boolean) {
+        const now = Date.now();
+        if (checking || (!force && !isCheckDue(settings.update?.triedAt, now))) {
+            return;
+        }
+        checking = true;
+        clearTimeout(checkTimer);
+        checkLabel = force ? 'Checking…' : '';
+        setUpd({ triedAt: now });
+        const r = await fetchLatest();
+        checking = false;
+        if (r.ok) {
+            setUpd({ checkedAt: Date.now(), latest: r.latest });
+        }
+        if (force && !destroyed) {
+            checkLabel = r.ok ? (isNewer(r.latest.version, config.version) ? '' : 'Up to date') : r.reason === 'offline' ? 'No connection' : 'Check failed';
+            checkTimer = setTimeout(() => (checkLabel = ''), 5000);
+        }
+    }
+
+    async function doUpdate() {
+        const l = newer;
+        if (!l || updPhase === 'updating') {
+            return;
+        }
+        updPhase = 'updating';
+        const r = await startUpdate(l, () => {
+            // everything is saved now; the pane closes next (onDestroy does not save again)
+            settings = { ...settings, update: { ...(settings.update ?? {}), pending: l.version, failed: undefined } };
+            clearTimeout(saveTimer);
+            saveState(voyage, settings);
+            closingForUpdate = true;
+        });
+        if (!r.started) {
+            await showManual(r.reason === 'login');
+        }
+    }
+
+    /** Manual steps: the link on the clipboard (or in a field), then Windy's plugin page. */
+    async function showManual(needLogin: boolean) {
+        updNeedLogin = needLogin;
+        updCopied = newer ? await copyText(newer.installUrl) : false;
+        updPhase = 'manual';
+    }
+
+    function closeManual() {
+        updPhase = 'offer';
+        if (newer) {
+            setUpd({ dismissed: newer.version });
+        }
+    }
+
+    /** After an in-app update: "Updated" once; after a failed one: the manual steps. */
+    function afterAppUpdate() {
+        const u = settings.update ?? {};
+        if (u.pending) {
+            if (u.pending === config.version) {
+                flash('ok', `Updated to ${config.version}`);
+            }
+            setUpd({ pending: undefined });
+        }
+        if (u.failed) {
+            setUpd({ failed: undefined });
+            if (newer && u.failed === newer.version) {
+                void showManual(false);
+            }
+        }
+    }
 
     function computeTrack(v: Voyage, p: string[]): Track | null {
         if (p.length) {
@@ -1188,16 +1309,22 @@
         if (helpAtStart) {
             openHelp();
         }
+        afterAppUpdate();
+        void runCheck(false);
     });
 
     onDestroy(() => {
+        destroyed = true;
+        clearTimeout(checkTimer);
         closeHelp();
         stopCapture();
         cancelWeather();
         unsubscribers.forEach(u => u());
         clearTimeout(messageTimer);
         clearTimeout(saveTimer);
-        saveState(voyage, settings);
+        if (!closingForUpdate) {
+            saveState(voyage, settings);
+        }
         shipInfo?.destroy();
         shipInfo = undefined;
         layers?.destroy();
@@ -1504,6 +1631,39 @@
     }
     .vt__about {
         margin-top: 16px;
+    }
+    .vt__updrow {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px 8px;
+        font-size: 11px;
+        margin: 2px 0 4px;
+        > span {
+            opacity: 0.75;
+        }
+    }
+    .vt__b--upd {
+        background: #ffb02e;
+        color: #000;
+        font-weight: bold;
+        &:hover {
+            background: #ffc35c;
+        }
+    }
+    .vt__linkbtn {
+        padding: 0;
+        border: 0;
+        background: none;
+        color: #ffb02e;
+        font-size: 11px;
+        text-decoration: underline;
+        cursor: pointer;
+        &:disabled {
+            opacity: 0.8;
+            cursor: default;
+            text-decoration: none;
+        }
     }
     .mono {
         font-family: monospace;

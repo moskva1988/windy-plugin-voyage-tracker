@@ -2,6 +2,8 @@
 import { fromExchange, toExchange } from '../core/exchange';
 import type { ExchangeV1 } from '../core/exchange';
 import type { Voyage } from '../core/voyage';
+import { sanitizeUpdateState } from '../core/update';
+import type { UpdateState } from '../core/update';
 
 export const STORAGE_KEY = 'windy-plugin-voyage-tracker/v1';
 
@@ -22,6 +24,8 @@ export interface Settings {
     shipInfo?: boolean;
     /** Ship info bubble expanded (shared by P and D) */
     shipInfoOpen?: boolean;
+    /** "New version available" check (see core/update.ts) */
+    update?: UpdateState;
 }
 
 export const defaultSettings: Settings = { weatherStepHours: 6, followShip: false };
@@ -50,6 +54,7 @@ export function loadState(): { voyage: Voyage | null; settings: Settings } {
         if (![3, 6, 12, 24].includes(settings.weatherStepHours)) {
             settings.weatherStepHours = 6;
         }
+        settings.update = sanitizeUpdateState(settings.update);
         return { voyage, settings };
     } catch {
         return { voyage: null, settings: { ...defaultSettings } };
@@ -66,6 +71,22 @@ export function saveState(voyage: Voyage, settings: Settings): void {
     try {
         const s: Stored = { voyage: toExchange(voyage), settings };
         localStorage.setItem(STORAGE_KEY, JSON.stringify(s));
+    } catch {
+        /* storage full or blocked */
+    }
+}
+
+/**
+ * Changes only the update state in storage, leaving the voyage and other settings as stored.
+ * Used while the pane is closed during an in-app update (the component is gone by then).
+ */
+export function patchStoredUpdate(patch: Partial<UpdateState>): void {
+    try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        const s = (raw ? JSON.parse(raw) : {}) as Stored;
+        const settings = { ...defaultSettings, ...(s.settings ?? {}) };
+        settings.update = { ...sanitizeUpdateState(settings.update), ...patch };
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...s, settings }));
     } catch {
         /* storage full or blocked */
     }

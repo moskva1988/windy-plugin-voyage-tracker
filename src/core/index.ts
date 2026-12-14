@@ -10,3 +10,4 @@ export * from './deeplink';
 export * from './import';
 export * from './time';
 export * from './shipInfo';
+export * from './update';

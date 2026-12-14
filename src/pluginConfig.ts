@@ -2,7 +2,7 @@ import type { ExternalPluginConfig } from '@windy/interfaces';
 
 const config: ExternalPluginConfig = {
     name: 'windy-plugin-voyage-tracker',
-    version: '0.2.0',
+    version: '0.2.1',
     icon: '🚢',
     title: 'Voyage Tracker',
     description: 'Merchant ship voyage tracking: route, ETA, daily position reports and weather along the route.',
