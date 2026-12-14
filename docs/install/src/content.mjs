@@ -76,7 +76,7 @@ function words(lang, ui, enUi) {
             good: support => [
                 'Works in a web browser on a computer. A phone or tablet browser can also be used; the Windy app may not show plugins.',
                 `Always log in with the same Windy account: the plugin stays with that account.`,
-                `Updates: if Windy asks “${esc(ui.lang.MSG_EXTERNAL_PLUGIN_UPDATE_AVAILABLE.replace('{{title}}', 'Voyage Tracker'))}”, press ${q(ui.lang.YES)}. A new link from the author can be installed the same way (steps 3–5); it replaces the old version.`,
+                `Updates: when a new version is out, Voyage Tracker shows <b>“New version”</b> under its status box — press <b>“Update”</b>. A new link from the author can also be installed the same way (steps 3–5); it replaces the old version.`,
                 `To remove it: ${q(ui.menu)} → ${q(ui.installWindyPlugin)}; if Voyage Tracker is listed there, click it and choose ${q(ui.lang.PLUGINS_UNINSTALL)}.`,
                 '<span class="nav">Not for navigation</span> — always use official charts and publications.',
             ],
@@ -115,7 +115,7 @@ function words(lang, ui, enUi) {
         good: support => [
             'Работает в браузере на компьютере. Можно и в браузере телефона или планшета; в приложении Windy плагинов может не быть.',
             'Входите всегда под одной и той же учётной записью Windy: плагин хранится в ней.',
-            `Обновления: если Windy спросит «${esc(ui.lang.MSG_EXTERNAL_PLUGIN_UPDATE_AVAILABLE.replace('{{title}}', 'Voyage Tracker'))}», нажмите ${q(ui.lang.YES, false, enUi.lang.YES)}. Новую ссылку от автора можно установить так же (шаги 3–5) — она заменит старую версию.`,
+            `Обновления: когда выйдет новая версия, Voyage Tracker покажет под строкой состояния <b>«New version»</b> — нажмите <b>«Update»</b>. Новую ссылку от автора можно установить и так же, как в первый раз (шаги 3–5), — она заменит старую версию.`,
             `Как удалить: ${q(ui.menu)} → ${q(ui.installWindyPlugin, true)}; если Voyage Tracker есть в этом списке, нажмите на него и выберите ${q(ui.lang.PLUGINS_UNINSTALL, false, enUi.lang.PLUGINS_UNINSTALL)}.`,
             '<span class="nav">Не для навигации</span> — всегда пользуйтесь официальными картами и пособиями.',
         ],
