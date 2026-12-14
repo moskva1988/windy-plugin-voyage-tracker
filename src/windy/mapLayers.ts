@@ -16,6 +16,8 @@ import type { ShipPosition, Track, WaypointTime } from '../core/track';
 import type { Voyage } from '../core/voyage';
 import { escapeHtml, fmtTime, offsetLabel } from '../lib/format';
 import { isValidOffset } from '../core/time';
+import { layoutBubbles } from '../core/shipInfo';
+import { BUBBLE_CSS, BUBBLE_ICON_HTML, ShipBubble } from './shipBubble';
 
 const map = windyMap as L.LeafletGlMap;
 
@@ -81,7 +83,12 @@ interface ShipMarker {
     marker?: L.Marker;
     pos?: LatLon;
     course: number;
+    /** Ship info bubble (its own marker at the ship, above everything else) */
+    bubbleMarker?: L.Marker;
+    bubble?: ShipBubble;
 }
+
+export type ShipKind = 'plan' | 'dev';
 
 export interface DeviationHandlers {
     /** A deviation point marker was dragged to a new position */
@@ -166,10 +173,13 @@ export class VoyageLayers {
     private numberMarkers: L.Marker[] = [];
     private readonly style: HTMLStyleElement;
     private readonly onMoveEnd = () => this.reposition();
+    private bubblesOn = false;
+    private bubblesOpen = false;
+    private onBubbleToggle: () => void = () => {};
 
     constructor() {
         this.style = document.createElement('style');
-        this.style.textContent = CSS;
+        this.style.textContent = CSS + BUBBLE_CSS;
         document.head.appendChild(this.style);
         map.on('moveend', this.onMoveEnd);
     }
@@ -356,7 +366,92 @@ export class VoyageLayers {
         for (const sh of Object.values(this.ships)) {
             if (sh.marker && sh.pos) {
                 sh.marker.setLatLng([sh.pos.lat, nearestCopy(sh.pos.lon, c)]);
+                sh.bubbleMarker?.setLatLng([sh.pos.lat, nearestCopy(sh.pos.lon, c)]);
             }
+        }
+        this.layoutBubbles();
+    }
+
+    // ---------- ship info bubbles ----------
+
+    /** Turns the ship info bubbles on / off and sets their shared open state. */
+    setBubbles(on: boolean, open: boolean, onToggle: () => void): void {
+        this.onBubbleToggle = onToggle;
+        this.bubblesOpen = open;
+        if (this.bubblesOn !== on) {
+            this.bubblesOn = on;
+            for (const kind of ['plan', 'dev'] as const) {
+                const sh = this.ships[kind];
+                if (on && sh.pos) {
+                    this.ensureBubble(kind);
+                } else if (!on) {
+                    this.removeBubble(kind);
+                }
+            }
+        }
+        for (const sh of Object.values(this.ships)) {
+            sh.bubble?.setOpen(open);
+        }
+        this.layoutBubbles();
+    }
+
+    /** The bubble of a ship on show (undefined when bubbles are off or the ship is hidden). */
+    bubble(kind: ShipKind): ShipBubble | undefined {
+        return this.ships[kind].bubble;
+    }
+
+    private ensureBubble(kind: ShipKind): void {
+        const sh = this.ships[kind];
+        if (sh.bubbleMarker || !sh.pos) {
+            return;
+        }
+        sh.bubbleMarker = new L.Marker([sh.pos.lat, nearestCopy(sh.pos.lon, centerLon())], {
+            icon: new L.DivIcon({ html: BUBBLE_ICON_HTML, className: 'vt-bub-icon', iconSize: [0, 0], iconAnchor: [0, 0] }),
+            interactive: false,
+            keyboard: false,
+            zIndexOffset: 3000,
+        }).addTo(map);
+        const el = sh.bubbleMarker.getElement()?.querySelector('.vt-bub') as HTMLElement | null | undefined;
+        if (!el) {
+            sh.bubbleMarker.remove();
+            sh.bubbleMarker = undefined;
+            return;
+        }
+        sh.bubble = new ShipBubble(el, kind, () => this.onBubbleToggle());
+        sh.bubble.setOpen(this.bubblesOpen);
+    }
+
+    private removeBubble(kind: ShipKind): void {
+        const sh = this.ships[kind];
+        sh.bubbleMarker?.remove();
+        sh.bubbleMarker = undefined;
+        sh.bubble = undefined;
+    }
+
+    /** Places the bubble(s) beside their ships on screen (two ships: never on top of each other). */
+    layoutBubbles(): void {
+        const kinds = (['plan', 'dev'] as const).filter(k => this.ships[k].bubble && this.ships[k].pos);
+        if (!kinds.length) {
+            return;
+        }
+        const c = centerLon();
+        const two = kinds.length === 2;
+        try {
+            const size = map.getSize();
+            const pts = kinds.map(k => {
+                const p = this.ships[k].pos!;
+                const pt = map.latLngToContainerPoint([p.lat, nearestCopy(p.lon, c)]);
+                return { x: pt.x, y: pt.y };
+            });
+            const boxes = kinds.map(k => {
+                const b = this.ships[k].bubble!;
+                b.setTagged(two);
+                return b.measure();
+            });
+            const places = layoutBubbles(pts, boxes, { w: size.x, h: size.y });
+            kinds.forEach((k, i) => this.ships[k].bubble!.setPlacement(places[i]));
+        } catch {
+            /* map not ready */
         }
     }
 
@@ -371,6 +466,7 @@ export class VoyageLayers {
     updateShips(plan: ShipPosition | null, dev: ShipPosition | null): void {
         this.placeShip('plan', plan, !!dev);
         this.placeShip('dev', dev, true);
+        this.layoutBubbles();
     }
 
     private placeShip(kind: 'plan' | 'dev', pos: ShipPosition | null, labelled: boolean): void {
@@ -379,6 +475,7 @@ export class VoyageLayers {
             sh.marker?.remove();
             sh.marker = undefined;
             sh.pos = undefined;
+            this.removeBubble(kind);
             return;
         }
         sh.pos = { lat: pos.lat, lon: pos.lon };
@@ -399,6 +496,13 @@ export class VoyageLayers {
             sh.course = -1;
         } else {
             sh.marker.setLatLng(ll);
+        }
+        if (this.bubblesOn) {
+            if (sh.bubbleMarker) {
+                sh.bubbleMarker.setLatLng(ll);
+            } else {
+                this.ensureBubble(kind);
+            }
         }
         const el = sh.marker.getElement()?.querySelector('.vt-ship');
         el?.classList.toggle('vt-ship--labelled', labelled);

@@ -102,6 +102,8 @@ export interface WindCell {
     dir?: number;
     ms?: number;
     gustMs?: number;
+    /** Rain rate, mm/h (precipitation of the forecast step ÷ its length) */
+    rainMmH?: number;
 }
 
 /** Waves at one place and time: significant height (m), direction FROM, period (s), primary swell. */

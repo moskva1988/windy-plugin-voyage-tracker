@@ -18,6 +18,10 @@ export interface Settings {
     helpAtStart?: boolean;
     /** Waypoint numbers on the map (default on) */
     wpNumbers?: boolean;
+    /** Ship info bubble above the ship (default on) */
+    shipInfo?: boolean;
+    /** Ship info bubble expanded (shared by P and D) */
+    shipInfoOpen?: boolean;
 }
 
 export const defaultSettings: Settings = { weatherStepHours: 6, followShip: false };

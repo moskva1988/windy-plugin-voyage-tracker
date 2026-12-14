@@ -9,3 +9,4 @@ export * from './exchange';
 export * from './deeplink';
 export * from './import';
 export * from './time';
+export * from './shipInfo';

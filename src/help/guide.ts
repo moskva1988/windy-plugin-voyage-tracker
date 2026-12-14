@@ -40,7 +40,9 @@ export const GUIDE: GuideSection[] = [
             'Status: time, position, course, speed, distance run and to go, next waypoint with ETA.',
             'Jump to ETD, Now or ETA, or step back and forward by 3, 6 or 24 hours.',
             'Follow ship keeps the map centred on the vessel.',
+            'Ship info: the Windy layer on show at the ship; the arrow ⌄ opens wind, waves, swell and rain there.',
         ],
+        note: 'Bubble arrows point where the wind blows and the waves go; the degrees are where they come from (current: where it sets). Rain %: share of forecast models and neighbouring hours that show rain at this position — not an official probability.',
     },
     {
         id: 'weather',

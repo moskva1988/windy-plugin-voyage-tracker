@@ -239,20 +239,28 @@ class LatLngBounds { constructor(p) { this.p = p; } isValid() { return this.p.le
 window.L = { Polyline, Marker, DivIcon, LatLngBounds };
 
 // ---------- mocked Windy ----------
-const storeVals = { timestamp: TS, product: 'ecmwf', overlay: 'wind' };
+const storeVals = { timestamp: TS, product: 'ecmwf', overlay: flags.includes('rainlayer') ? 'rain' : 'wind' };
 const storeCbs = {};
+/** Harness weather: stronger near the storm centre 13.8N 113E (m/s, direction FROM). */
+const stormWx = (lat, lon) => { const d = Math.hypot(lat - 13.8, (lon - 113) * 0.97); return { d, ms: Math.max(5, 30 - d * 4.5), dir: 40 + d * 8 }; };
 window.W = {
-  broadcast: { emit() {} },
+  broadcast: { emit() {}, on() { return 1; }, off() {} },
+  // Windy's lat/lon interpolator for the rendered overlay (formats as seen on windy.com)
+  interpolator: { getLatLonInterpolatorSync: () => async ({ lat, lon }) => {
+    const { ms, dir } = stormWx(lat, lon), r = dir * Math.PI / 180, ov = storeVals.overlay;
+    if (ov === 'wind') return [-ms * Math.sin(r), -ms * Math.cos(r), 0];
+    if (ov === 'waves') return [-9 * Math.sin(Math.PI / 3), -9 * Math.cos(Math.PI / 3), Math.max(1, ms / 4.2)];
+    if (ov === 'rain') return [Math.max(0, 9 - stormWx(lat, lon).d * 2.5), 1, 0];
+    return [NaN, NaN, NaN]; } },
   products: { ecmwf: { calendar: { start: NOW - 6 * 3600e3, end: NOW + 10 * 86400e3 } } },
   store: { get: k => storeVals[k], set: (k, v) => { storeVals[k] = v; (storeCbs[k] || []).forEach(f => f(v)); return v; }, on: (k, f) => { (storeCbs[k] = storeCbs[k] || []).push(f); return 1; }, off() {} },
   fetch: { getPointForecastData: async (model, p) => {
       const ts = []; for (let i = 0; i < 80; i++) ts.push(NOW - 12 * 3600e3 + i * 3 * 3600e3);
       // stronger near the storm centre 13.8N 113E
-      const d = Math.hypot(p.lat - 13.8, (p.lon - 113) * 0.97);
-      const base = Math.max(5, 30 - d * 4.5);
+      const { d, ms: base } = stormWx(p.lat, p.lon);
       const wind = ts.map((_, i) => base + (i % 4) * 0.8), waves = ts.map(() => Math.max(1, base / 4.2));
       return { data: { data: { ts, wind, windGust: wind.map(x => x * 1.35), windDir: ts.map(() => 40 + d * 8), waves, wavesDir: ts.map(() => 60), wavesPeriod: ts.map(() => 9),
-        swell1: ts.map(() => 1.6), swell1Dir: ts.map(() => 210), swell1Period: ts.map(() => 11) } } }; } },
+        swell1: ts.map(() => 1.6), swell1Dir: ts.map(() => 210), swell1Period: ts.map(() => 11), precipAmount: ts.map((_, i) => (flags.includes('violent') ? 80 : 1) * Math.max(0, ({ gfs: 6, icon: 3 }[model] ?? 9) - d * 2.5 - (i % 3) * 0.8)), icon: ts.map(() => d < 1.5 ? 21 : 3) } } }; } },
   map: { map: { on(ev, f) { if (ev === 'moveend') MOVE.push(f); }, off() {}, getCenter: () => ({ lat: 12, lng: (LON0 + LON1) / 2 }), panTo() {}, fitBounds() {}, getBounds: () => new LatLngBounds([1]),
     latLngToContainerPoint: ll => { const [x, y] = proj(ll[0], ll[1]); return { x, y }; }, getSize: () => ({ x: MAP_W, y: ${WIN_H} }) } },
   singleclick: { singleclick: { on() {}, off() {} }, register() {}, release() {} },
@@ -281,7 +289,7 @@ if (flags.includes('many')) {
   delete voyage.deviation; voyage.reports = [];
 }
 localStorage.clear();
-localStorage.setItem('windy-plugin-voyage-tracker/v1', JSON.stringify({ voyage, settings: { weatherStepHours: 6, followShip: false, helpSeen: !flags.includes('help') } }));
+localStorage.setItem('windy-plugin-voyage-tracker/v1', JSON.stringify({ voyage, settings: { weatherStepHours: 6, followShip: false, helpSeen: !flags.includes('help'), shipInfoOpen: flags.includes('open') } }));
 addEventListener('DOMContentLoaded', () => document.body.classList.add('zoom6'));
 
 // ---------- helpers for the shots ----------
@@ -354,7 +362,8 @@ const SHOTS = {
       { n: 1, rect: ship },
       { n: 2, rect: union(...lines.map(rect)) },
       { n: 3, rect: rect('.vt__timeline') },
-      { n: 4, rect: rect('.vt__follow') } ] };
+      { n: 4, rect: rect('.vt__follow') },
+      { n: 5, rect: rect('.vt-bub__box'), at: 'right' } ] };
   },
   async weather() {
     await tab('Weather');
@@ -393,8 +402,8 @@ const SHOTS = {
     const p1 = rect($$('.vt-dev')[1]);
     window.shiftMap(Math.round((top + bottom) / 2 - (p1.y + 60)));
     await wait(30);
-    const xs = $$('.vt-dev').map(e => rect(e).x);
-    const x0 = Math.round(Math.max(0, Math.min(...xs) - 90));
+    const xs = [...$$('.vt-dev'), ...$$('.vt-bub__box')].map(e => rect(e).x);
+    const x0 = Math.round(Math.max(0, Math.min(...xs) - 30));
     const clip = { x: x0, y: Math.round(top), w: 1280 - x0, h: Math.round(bottom - top) };
     const marker2 = $$('.vt-dev').find(e => e.textContent.trim().startsWith('D2'));
     return { clip, scale: 0.8, callouts: [
@@ -433,6 +442,19 @@ window.wpMap = async (lon0, lon1, latTop) => {
   window.zoomTo(lon0, lon1, latTop);
   await wait(80);
   return document.querySelectorAll('.vt-num').length;
+};
+
+/** Review picture of the ship info bubble(s): optional timeline time, then a crop around ships and bubbles. */
+window.bubbleShot = async (iso) => {
+  if (iso) { W.store.set('timestamp', Date.parse(iso)); }
+  await wait(400);
+  for (let i = 0; i < 40 && $('.vt-bub--stale'); i++) await wait(100);
+  await wait(100);
+  const els = [...$$('.vt-ship'), ...$$('.vt-bub__box')];
+  if (!els.length) throw new Error('no ship / bubble');
+  const u = union(...els.map(rect)), pad = 70;
+  const x = Math.max(0, Math.round(u.x - pad)), y = Math.max(0, Math.round(u.y - pad));
+  return { clip: { x, y, w: Math.min(820, Math.round(u.x + u.w + pad)) - x, h: Math.round(u.h + 2 * pad) }, stale: !!$('.vt-bub--stale'), text: $$('.vt-bub__box').map(e => e.innerText.replace(/\s+/g, ' ')), errors: __errors };
 };
 
 window.runShot = async id => {
@@ -550,6 +572,24 @@ export const HELP_IMAGES: Record<string, HelpImage> = ${JSON.stringify(images, n
             await loaded;
             await sleep(200);
             await png('map-wp-numbers.png');
+        }
+        // ship info bubble on the (harness) map, at 2x so the text can be read
+        await setSize(cdp, WIN_W, WIN_H);
+        for (const [name, flags, iso] of [
+            ['ship-bubble-collapsed.png', 'nodev', null],
+            ['ship-bubble-collapsed-rain.png', 'nodev,rainlayer', null],
+            ['ship-bubble-expanded.png', 'nodev,open', null],
+            ['ship-bubble-violent.png', 'nodev,open,violent', null],
+            ['ship-bubble-two-ships.png', 'open', '2027-08-14T09:00:00Z'],
+        ]) {
+            await open(cdp, `file://${join(dir, 'index.html')}?bubble=${name}#${flags}`);
+            const r = await cdp.eval(`bubbleShot(${JSON.stringify(iso)})`);
+            if (r.errors.length) {
+                throw new Error(`${name}: ${r.errors.join('; ')}`);
+            }
+            const s = await cdp.send('Page.captureScreenshot', { format: 'png', clip: { x: r.clip.x, y: r.clip.y, width: r.clip.w, height: r.clip.h, scale: 2 } });
+            writeFileSync(join(PREVIEW, name), Buffer.from(s.data, 'base64'));
+            log(`${name}: ${r.text.join(' | ')}${r.stale ? ' (stale)' : ''}`);
         }
         // contact sheet
         const sheet = `<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0;padding:16px;background:#fff;font:14px Arial,sans-serif;width:1240px}

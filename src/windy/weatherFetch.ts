@@ -9,6 +9,7 @@
  */
 import { getPointForecastData } from '@windy/fetch';
 
+import { pointKey, rainRateAt, roundTo } from '../core/shipInfo';
 import { nearestStep, valueAt } from '../core/weather';
 import type { WaveCell, WindCell } from '../core/weather';
 
@@ -27,23 +28,28 @@ export interface WeatherRow extends SampleRow {
 }
 
 const GRID = 0.25;
-const roundGrid = (v: number) => Math.round(v / GRID) * GRID;
 
 /** Cache by model and rounded position; a series asked for more days serves requests for fewer. */
 const cache = new Map<string, { days: number; value: Series | Error }>();
 /** Last forecast time with values seen in any loaded series (wind or waves), UTC ms */
 let horizonSeen = 0;
 
-function key(model: string, lat: number, lon: number): string {
-    return `${model}:${roundGrid(lat).toFixed(2)}:${roundGrid(lon).toFixed(2)}`;
+function key(model: string, lat: number, lon: number, grid = GRID): string {
+    return pointKey(model, lat, lon, grid);
 }
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 
 /** True when a request for this point would be answered from the cache. */
-export function isCached(model: string, lat: number, lon: number, days: number): boolean {
-    const hit = cache.get(key(model, lat, lon));
+export function isCached(model: string, lat: number, lon: number, days: number, grid = GRID): boolean {
+    const hit = cache.get(key(model, lat, lon, grid));
     return !!hit && hit.days >= days;
+}
+
+/** The cached series for this point (no request); undefined when not cached or failed. */
+export function cachedSeries(model: string, lat: number, lon: number, days: number, grid = GRID): Series | undefined {
+    const hit = cache.get(key(model, lat, lon, grid));
+    return hit && hit.days >= days && !(hit.value instanceof Error) ? hit.value : undefined;
 }
 
 /** Last time with forecast values among the series loaded so far (0 = none). */
@@ -61,8 +67,12 @@ function lastWithValues(s: Series): number {
     return 0;
 }
 
-export async function loadSeries(model: string, lat: number, lon: number, days: number): Promise<{ series?: Series; error?: string; cached: boolean }> {
-    const k = key(model, lat, lon);
+/**
+ * One point forecast, cached by model and position rounded to `grid` degrees (0.25° for the route
+ * table and the report, 0.1° for the ship info bubble); the request is made at the rounded position.
+ */
+export async function loadSeries(model: string, lat: number, lon: number, days: number, grid = GRID): Promise<{ series?: Series; error?: string; cached: boolean }> {
+    const k = key(model, lat, lon, grid);
     const hit = cache.get(k);
     if (hit && hit.days >= days) {
         return hit.value instanceof Error ? { error: hit.value.message, cached: true } : { series: hit.value, cached: true };
@@ -70,7 +80,7 @@ export async function loadSeries(model: string, lat: number, lon: number, days: 
     try {
         const payload = await getPointForecastData(
             model as PointProducts,
-            { lat: roundGrid(lat), lon: roundGrid(lon), step: 3, days, extended: true },
+            { lat: roundTo(lat, grid), lon: roundTo(lon, grid), step: 3, days, extended: true },
             null,
         );
         const data = (payload as unknown as { data?: { data?: Series } })?.data?.data;
@@ -94,7 +104,7 @@ export function windAt(s: Series, t: number): WindCell | undefined {
     if (i < 0) {
         return undefined;
     }
-    return { ms: valueAt(s.wind, i), gustMs: valueAt(s.windGust, i), dir: valueAt(s.windDir, i) };
+    return { ms: valueAt(s.wind, i), gustMs: valueAt(s.windGust, i), dir: valueAt(s.windDir, i), rainMmH: rainRateAt(s, i) };
 }
 
 export function wavesAt(s: Series, t: number): WaveCell | undefined {

@@ -131,6 +131,8 @@ scripts/coastline.mjs  generates src/core/land110m.generated.ts from Natural Ear
   zoomed in, details on hover). On every move / zoom the numbers are decluttered: only waypoints in
   view, never two circles closer than 30 px, priority first / last, ports, named points, turning
   points, at most 150 markers (`src/core/declutter.ts`, tested). Deviation points are labelled D1, D2 ….
+* **Ship info** (next to "WP numbers", default on; on/off and open/closed are remembered): a weather
+  bubble above the ship, see "Ship info bubble" below.
 * **About** tab (last tab): title, version and build date (UTC, written into `src/lib/build.ts` by the
   small `build-date` plugin in `rollup.config.js`), licence, what the plugin does, the button **How to
   use — illustrated guide**, the "Support the project" block (QR code, link; set with `npm run qr`),
@@ -149,6 +151,84 @@ scripts/coastline.mjs  generates src/core/land110m.generated.ts from Natural Ear
   (UTC−12:00 … UTC+14:00 including −9:30, −3:30, +3:30, +4:30, +5:30, +5:45, +6:30, +8:45, +9:30,
   +10:30, +12:45), never the browser's time zone. Each block / column header names the clock, e.g.
   "ETA (UTC+4)". Typing 08:00 with UTC+4 stores 04:00Z. Calculations and storage stay in UTC.
+
+## Ship info bubble
+
+A small dark callout above the ship (tail pointing at it, never over the ship symbol), drawn above
+the track and the waypoint numbers. It moves with the ship on the Windy timeline. With a deviation
+both ships get one (tagged P / D, same open/closed state); when the ships are close the bubbles go to
+opposite sides, and if they would still touch, one above and one below. Near the map edge a bubble
+shifts (or flips below the ship) to stay in view. Clicks on the bubble are stopped there: Windy's
+picker does not open and "Add points on map" does not add a point. Code: `src/windy/shipBubble.ts`
+(DOM, built once, updated in place), `src/windy/shipInfo.ts` (sources), `src/core/shipInfo.ts`
+(formatting, rain rating, arrows, time interpolation, cache key, layout — tested in
+`test/shipInfo.test.ts`); the bubble markers live in `src/windy/mapLayers.ts`.
+
+**Closed (default)** — one line for the overlay Windy shows, at the ship and the timeline time, read
+from Windy's own interpolator for the rendered layer (`@windy/interpolator`; no request). Refreshed
+when the ship moves (at most every 0.15 s), on `redrawFinished`, on an overlay change and after the
+map moves. Supported: wind (`245° 18 kn`), gust, waves, swell 1/2/3, wind waves (`2.4 m 9 s 230°`),
+rain (word, droplets in the arrow place, e.g. `Rain light ●○○`), currents (`1.2 kn 045°`, the set), temperature (°C), pressure (hPa). Any
+other overlay shows its name and "—"; no data (off screen, outside the forecast, tiles not loaded,
+no answer within 1.5 s) shows "—". Units are fixed: kn, m, s, °C, hPa — Windy's unit settings
+are not used. The closed line never makes a request (no chance-of-rain figure there).
+
+**Open** (chevron) — four rows, each with a coloured dot, value and an arrow in the same colour:
+
+| row | example | source fields |
+|---|---|---|
+| Wind (amber) | `245° 18 kn F5  G 26` | `wind`, `windDir`, `windGust` |
+| Waves (sky blue) | `2.4 m 9 s 230°` | `waves`, `wavesPeriod`, `wavesDir` |
+| Swell (bluish green) | `1.8 m 11 s 200°` | `swell1…` (else `swell…`) |
+| Rain (violet) | `70 % moderate ⚡` + droplets in the arrow column | rate = `precipAmount` of the step ÷ step length (h); % see below |
+
+Wind, waves and swell use Okabe–Ito colour-blind-safe hues; rain is violet. Degrees are the
+direction the wind / waves come FROM; arrows point where they go (current: degrees and arrow both
+the set). Missing values show "—", never 0.
+
+**Rain strength** — one word and 0 to 3 droplets (outlines for the empty slots; right-aligned under the arrows), by rate:
+**< 0.1 mm/h dry (0), < 2.5 light (1), < 10 moderate (2), < 50 heavy (3), ≥ 50 violent (3)**. The
+mm/h figure is only in the hover title. Windy's rain layer holds the amount over 3 h (its picker
+says "3h"), so the closed line rates it ÷ 3. Marks, from the primary model's step nearest the time
+(no extra request): snowflakes instead of droplets when `precipSnowAmount` ≥ half of
+`precipAmount`; a small bolt after the word when Windy's weather icon code for that step is a
+thunderstorm one (14, 15, 16, 21, 23, 24 in the typings' `WeatherConditionIcon`) — the icon is
+Windy's own classification, not a lightning forecast.
+
+**Rain %** — there is no probability of precipitation in anything the plugin can call (checked on
+windy.com 2026-12-14: the point forecasts of `ecmwf`, `gfs`, `icon`, `ecmwfWaves`, `gfsWaves` and
+`mblue` carry `precipAmount`, `precipSnowAmount`, `precipConvectiveAmount`, `precipType`, `icon` and
+no probability; there is no ensemble product; the `efiRain` overlay is ECMWF's Extreme Forecast Index
+in % — how unusual the rain is against climate — and `thunder` is lightning density). So the figure
+is **model agreement, not an official probability**: the share of forecast models and neighbouring
+hours that show rain at this position. Models: ECMWF, GFS, ICON (all three return precipitation in
+3-h steps here; ECMWF turns 6-hourly later). For each, the step nearest the timeline time (weight 2)
+and the steps before and after (weight 1); "rain" = ≥ 0.1 mm/h; rounded to the nearest 10 %. The
+wave model's series stands in for its air model (their precipitation was identical: ECMWF-WAM =
+ECMWF, GFS-Wave = GFS). With fewer than two models having a value at that time no % is shown. The
+droplets and word come from the primary model (the row's own source), so `40 % ○○○ dry` is possible.
+
+Where the open rows come from, at the ship's exact position and the timeline time:
+
+1. **Route weather already loaded** (Weather tab, plan rows for P, deviation rows for D): the two
+   rows that bracket the time, no more than the table step apart, both on the current track (the
+   track's position at each row time within 3 NM of the row) — interpolated in time (directions on
+   the shortest arc). No request.
+2. **A series already fetched for this 0.1° cell** — no request.
+3. Otherwise **one point forecast** (`getPointForecastData`, step 3 h, cached by model + position
+   rounded to 0.1°): only while the bubble is open, 0.6 s after the timeline stops, never while
+   Windy's timeline animation plays (`animation` store key). The wave model (ECMWF-WAM, GFS-Wave with
+   GFS) is asked first — on windy.com it also returns wind, gust and `precipAmount`; the wind model is
+   asked only if the wave model has no wind or rain there. Two ships: one after the other. While
+   waiting, the previous values are shown dimmed. A time outside the series (or more than 3 h past the
+   model's calendar end) shows `no forecast`.
+4. **Rain %** needs the point forecast of the other two global models at the ship (same rules: open
+   bubble only, after the 0.6 s pause, not while playing, one after the other, 0.1° cache per model).
+
+So per timeline stop with the bubble open, per ship: **3 requests** (wave model + the two other
+global models; with route weather loaded the wave-model request is still needed for the %), rarely
+4 (wind model too, when the wave model lacks wind or rain there), and **0** for a stop inside a 0.1°
+cell already fetched. Two ships: up to 6. A closed bubble makes no requests.
 
 ## Calculation rules
 
@@ -299,11 +379,15 @@ Encode side to mirror: `toCompact(voyage)`, `encodePolyline(points)`, `base64Url
 | `@windy/broadcast` `emit('rqstOpen', 'menu')` | typings + template example |
 | `@windy/singleclick` `register(ident, 'high')` / `release(ident, 'high')` / `singleclick.on/off(ident)` — "Add points on map" only (the config does not set `listenToSingleclick`) | at runtime in the windy.com page console (2026-12-11): while registered, real map clicks arrive as `{lat, lon, x, y, source}`; after release they go to the picker again. Not yet from an installed plugin |
 | `L.Marker({ draggable: true })` + `dragend`, `getLatLng()` — dragging deviation points | at runtime in the page console: dragstart / drag / dragend fire, the map does not pan; a `click` follows the drag (ignored) |
+| `@windy/interpolator` — the live site exports `getLatLonInterpolatorSync()` (the typings name `getLatLonInterpolator`; both are tried). The returned function takes `{lat, lon}` and returns a Promise of `[a, b, c]` | at runtime in the windy.com console (2026-12-14, ECMWF / ECMWF-WAM / CMEMS): wind and currents `[u, v, 0]` m/s (currents `null` over land); gust `[m/s, 0, 0]`; waves, swell1, wwaves `[u, v, height m]` with √(u²+v²) = period s, direction FROM = atan2(u, v) + 180 (as Windy's `utils.wave2obj`); rain `[mm / 3 h, ptype, 0]`; temp `[K, 0, 0]`; pressure `[Pa, 0, 0]`. For a point outside the view the Promise never settles (the plugin times out) |
+| `@windy/broadcast` `on/off('redrawFinished')`; `@windy/store` `on('overlay')`, `get/on('animation')` | `redrawFinished` and `overlay` at runtime; `animation` (true while the timeline plays) read at runtime, its change event from the typings |
+| DOM inside an `L.DivIcon` of a non-interactive marker (inner element `pointer-events: auto`) | at runtime with real clicks: the element gets pointerdown … click, and with propagation stopped there no `singleclick` and no picker; a click on the map beside it opens the picker. 500 updates of text + transform + `setLatLng` took ~3 ms and kept the element |
 | plugin lifecycle (`onopen`, mount/destroy, `routerPath` parameters) | typings + docs only |
 
 Point forecast fields (`payload.data.data`): `ts` (ms), `wind`, `windGust` (m/s), `windDir` (°,
 from); wave models add `waves` (m), `wavesDir`, `wavesPeriod` (s), `swell1`, `swell1Dir`,
-`swell1Period`, `swell2…`, `swell…`. Over land wave values are `null`. Without a Windy login the
+`swell1Period`, `swell2…`, `swell…`. Both kinds also return `precipAmount` (mm per step), `pressure`,
+`temperature` (seen at runtime 2026-12-14). Over land wave values are `null`. Without a Windy login the
 ECMWF series ended after ~5 days by default and ~7 days with `extended: true`; later rows show "—".
 
 ## Supported route formats

@@ -60,6 +60,9 @@
             <label class="vt__follow" title="Waypoint numbers in small circles on the map (as in the Route list)">
                 <input type="checkbox" checked={settings.wpNumbers !== false} on:change={e => (settings = { ...settings, wpNumbers: e.currentTarget.checked })} /> WP numbers
             </label>
+            <label class="vt__follow" title="Weather bubble above the ship">
+                <input type="checkbox" checked={settings.shipInfo !== false} on:change={e => (settings = { ...settings, shipInfo: e.currentTarget.checked })} /> Ship info
+            </label>
             <span class="vt__tzsel" title="Clock used for every time shown or typed in the plugin. Calculations and saved data stay in UTC.">
                 Time:
                 <button class="vt__b" class:vt__b--on={tz === null} on:click={() => setTz(null)}>UTC</button>
@@ -381,6 +384,7 @@
     import { get } from 'svelte/store';
     import { captureMapClicks, stopCapture } from './windy/mapClick';
     import { VoyageLayers } from './windy/mapLayers';
+    import { ShipInfo } from './windy/shipInfo';
     import { countRequests, loadReportForecast } from './windy/fieldFetch';
     import { forecastHorizonSeen } from './windy/weatherFetch';
     import type { WxPoint } from './core/weather';
@@ -427,6 +431,7 @@
 
     let ts = Date.now();
     let layers: VoyageLayers | undefined;
+    let shipInfo: ShipInfo | undefined;
     const unsubscribers: Array<() => void> = [];
 
     // Report form
@@ -455,6 +460,18 @@
     }
     $: if (layers) {
         updateShip(pos, devPos);
+    }
+    $: shipInfo?.setOptions(settings.shipInfo !== false, !!settings.shipInfoOpen, toggleShipInfo);
+    $: if (shipInfo) {
+        const windModel = windModelFor(product || selectedProduct());
+        shipInfo.update({
+            ts,
+            plan: pos && track ? { pos, posAt: shipAt(track), rows: $weather.plan } : null,
+            dev: devPos && devR ? { pos: devPos, posAt: shipAt(devR.devTrack), rows: $weather.dev } : null,
+            stepHours: settings.weatherStepHours,
+            windModel,
+            waveModel: waveModelFor(windModel),
+        });
     }
     $: tz = isValidOffset(voyage.utcOffsetMinutes) ? voyage.utcOffsetMinutes : null;
     $: tzl = offsetLabel(tz);
@@ -487,6 +504,20 @@
         if (p && settings.followShip) {
             layers?.panTo(p.lat, p.lon);
         }
+    }
+
+    function toggleShipInfo() {
+        settings = { ...settings, shipInfoOpen: !settings.shipInfoOpen };
+    }
+
+    function shipAt(t: Track) {
+        return (time: number) => {
+            try {
+                return positionAt(t, time);
+            } catch {
+                return null;
+            }
+        };
     }
 
     function followNow() {
@@ -1146,6 +1177,7 @@
     onMount(() => {
         layers = new VoyageLayers();
         layers.setHandlers({ onDragPoint, onClickPoint: i => (selectedPoint = selectedPoint === i ? -1 : i) });
+        shipInfo = new ShipInfo(layers);
         ts = getTimestamp() ?? Date.now();
         product = selectedProduct() ?? '';
         unsubscribers.push(onTimestamp(t => (ts = t)));
@@ -1166,6 +1198,8 @@
         clearTimeout(messageTimer);
         clearTimeout(saveTimer);
         saveState(voyage, settings);
+        shipInfo?.destroy();
+        shipInfo = undefined;
         layers?.destroy();
         layers = undefined;
     });
