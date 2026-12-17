@@ -1,6 +1,6 @@
 {
-    "version": "0.2.1",
-    "installUrl": "https://windy-plugins.com/18311901/windy-plugin-voyage-tracker/0.2.1/plugin.min.js",
-    "released": "2026-12-14",
-    "notes": "Update check and one-click Update button"
+    "version": "0.3.0",
+    "installUrl": "https://windy-plugins.com/18311901/windy-plugin-voyage-tracker/0.3.0/plugin.min.js",
+    "released": "2026-12-17",
+    "notes": "Phone layout, voyage QR code"
 }
