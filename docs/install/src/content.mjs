@@ -44,7 +44,7 @@ function step(n, title, body, picture, below = '') {
 const PATTERN = 'https://windy-plugins.com/<wbr>&lt;number&gt;/<wbr>windy-plugin-voyage-tracker/<wbr>&lt;version&gt;/<wbr>plugin.min.js';
 
 /** Per-language words. `q(x)` quotes a Windy control name; in Russian it adds the English name. */
-function words(lang, ui, enUi) {
+function words(lang, ui, enUi, enPh = {}) {
     if (lang === 'en') {
         const q = (x, wrap) => `<span class="${wrap ? 'ui-wrap' : 'ui'}">“${esc(x)}”</span>`;
         return {
@@ -52,10 +52,10 @@ function words(lang, ui, enUi) {
             htmlLang: 'en',
             title: 'How to install Voyage Tracker in Windy',
             what: 'Voyage Tracker is a free plugin for Windy.com: load the passage plan from the ECDIS and see where the ship will be as you move the Windy forecast timeline.',
-            need: '<b>You need:</b> a computer with internet, a web browser, and the install link you received with this file.',
+            need: '<b>You need:</b> a computer or a phone with internet and a web browser, a free Windy account, and the install link you received with this file.',
             s1t: 'Open Windy and log in',
-            s1: `<p>Open <b>www.windy.com</b> in the web browser on a computer and click ${q(ui.login)} at the top right.</p>
-<p>A free Windy account is enough. Windy installs plugins only for logged-in users and keeps them with your account.</p>`,
+            s1: `<p>Open <b>www.windy.com</b> in the web browser and click ${q(ui.login)} at the top right. On a phone: see page 3.</p>
+<p>Windy installs plugins only for logged-in users and keeps them with your account.</p>`,
             s2t: 'Open the plugin page',
             s2: `<p>Click the red ${q(ui.menu)} button at the top right, then ${q(ui.installWindyPlugin)}.</p>
 <p class="alt">Or type <b>windy.com/plugins</b> in the address bar.</p>`,
@@ -72,11 +72,19 @@ function words(lang, ui, enUi) {
             s6t: 'Open Voyage Tracker',
             s6: about => `<p>Open the ${q(ui.menu)} again: Voyage Tracker is now in it. You can also go to <b>windy.com/plugin/voyage-tracker</b>.</p>
 <p>First thing to do: open the last tab ${q(about)} <b>(A)</b> and press ${q('How to use — illustrated guide', true)} <b>(B)</b>.</p>`,
+            phoneT: 'On a phone',
+            phone: ph => [
+                `The red menu button is at the <b>bottom right</b>, without a label.`,
+                `${q(ph.login)} is at the top of the menu.`,
+                `Scroll the menu almost to the end: ${q(ph.extendBlock)} → ${q(ph.installWindyPlugin, true)}. Then steps 3–5 as on a computer.`,
+            ],
+            phoneAfter: ph => `Voyage Tracker then appears in the same block ${q(ph.extendBlock)}.`,
+            qrT: 'Voyage to your phone',
+            qr: `In Voyage Tracker on the computer: <b>File → Show QR</b>. Scan the code with the phone camera and open the link in the browser (logged in to Windy there). Route too long for a QR code: <b>Save voyage JSON</b> and open the file on the phone with <b>File → Open file…</b>.`,
             goodT: 'Good to know',
             good: support => [
-                'Works in a web browser on a computer. A phone or tablet browser can also be used; the Windy app may not show plugins.',
-                `Always log in with the same Windy account: the plugin stays with that account.`,
-                `Updates: when a new version is out, Voyage Tracker shows <b>“New version”</b> under its status box — press <b>“Update”</b>. A new link from the author can also be installed the same way (steps 3–5); it replaces the old version.`,
+                'Installed once, Voyage Tracker is kept with your Windy account: on another computer or a phone, just log in with the same account. Use a web browser: the Windy app may not show plugins.',
+                `Updates: Voyage Tracker checks for a new version each time it opens. When one is out it shows <b>“New version”</b> under its status box — press <b>“Update”</b>. (About → <b>“Check now”</b> checks at once.)`,
                 `To remove it: ${q(ui.menu)} → ${q(ui.installWindyPlugin)}; if Voyage Tracker is listed there, click it and choose ${q(ui.lang.PLUGINS_UNINSTALL)}.`,
                 '<span class="nav">Not for navigation</span> — always use official charts and publications.',
             ],
@@ -91,10 +99,10 @@ function words(lang, ui, enUi) {
         htmlLang: 'ru',
         title: 'Как установить Voyage Tracker в Windy',
         what: 'Voyage Tracker — бесплатный плагин для Windy.com: загрузите план перехода из ЭКНИС и смотрите, где будет судно, передвигая шкалу времени прогноза Windy.',
-        need: '<b>Понадобится:</b> компьютер с интернетом, веб-браузер и ссылка для установки, которую вы получили вместе с этим файлом.',
+        need: '<b>Понадобится:</b> компьютер или телефон с интернетом и веб-браузером, бесплатная учётная запись Windy и ссылка для установки, которую вы получили вместе с этим файлом.',
         s1t: 'Откройте Windy и войдите',
-        s1: `<p>Откройте <b>www.windy.com</b> в браузере на компьютере и нажмите ${q(ui.login, false, enUi.login)} справа вверху.</p>
-<p>Хватит бесплатной учётной записи Windy. Плагины Windy устанавливает только после входа и хранит их в вашей учётной записи.</p>`,
+        s1: `<p>Откройте <b>www.windy.com</b> в браузере и нажмите ${q(ui.login, false, enUi.login)} справа вверху. На телефоне — см. стр. 3.</p>
+<p>Плагины Windy устанавливает только после входа и хранит их в вашей учётной записи.</p>`,
         s2t: 'Откройте страницу плагинов',
         s2: `<p>Нажмите красную кнопку ${q(ui.menu, false, enUi.menu)} справа вверху, затем ${q(ui.installWindyPlugin, true, enUi.installWindyPlugin)}.</p>
 <p class="alt">Или наберите в адресной строке <b>windy.com/plugins</b>.</p>`,
@@ -111,11 +119,19 @@ function words(lang, ui, enUi) {
         s6t: 'Откройте Voyage Tracker',
         s6: about => `<p>Снова откройте ${q(ui.menu, false, enUi.menu)}: Voyage Tracker теперь там. Можно и так: <b>windy.com/plugin/voyage-tracker</b>.</p>
 <p>Первым делом откройте последнюю вкладку <span class="ui">«${esc(about)}»</span> <b>(A)</b> и нажмите <span class="ui-wrap">«How to use — illustrated guide»</span> <b>(B)</b> — иллюстрированное руководство. Сам плагин на английском.</p>`,
+        phoneT: 'На телефоне',
+        phone: ph => [
+            `Красная кнопка меню — <b>справа внизу</b>, без подписи.`,
+            `${q(ph.login, false, enPh.login)} — вверху меню.`,
+            `Прокрутите меню почти до конца: ${q(ph.extendBlock, true)} → ${q(ph.installWindyPlugin, true, enPh.installWindyPlugin)}. Дальше шаги 3–5, как на компьютере.`,
+        ],
+        phoneAfter: ph => `После установки Voyage Tracker появится в этом же блоке ${q(ph.extendBlock, true)}.`,
+        qrT: 'Рейс на телефон',
+        qr: `В Voyage Tracker на компьютере: <b>File → Show QR</b>. Наведите камеру телефона на код и откройте ссылку в браузере (там нужно войти в Windy). Маршрут слишком длинный для QR-кода — <b>Save voyage JSON</b>, затем на телефоне <b>File → Open file…</b>.`,
         goodT: 'Полезно знать',
         good: support => [
-            'Работает в браузере на компьютере. Можно и в браузере телефона или планшета; в приложении Windy плагинов может не быть.',
-            'Входите всегда под одной и той же учётной записью Windy: плагин хранится в ней.',
-            `Обновления: когда выйдет новая версия, Voyage Tracker покажет под строкой состояния <b>«New version»</b> — нажмите <b>«Update»</b>. Новую ссылку от автора можно установить и так же, как в первый раз (шаги 3–5), — она заменит старую версию.`,
+            'Установленный один раз, Voyage Tracker хранится в вашей учётной записи Windy: на другом компьютере или телефоне просто войдите под ней. Пользуйтесь браузером: в приложении Windy плагинов может не быть.',
+            `Обновления: Voyage Tracker проверяет новую версию при каждом открытии. Когда она выйдет, под строкой состояния появится <b>«New version»</b> — нажмите <b>«Update»</b>. (About → <b>«Check now»</b> — проверить сразу.)`,
             `Как удалить: ${q(ui.menu)} → ${q(ui.installWindyPlugin, true)}; если Voyage Tracker есть в этом списке, нажмите на него и выберите ${q(ui.lang.PLUGINS_UNINSTALL, false, enUi.lang.PLUGINS_UNINSTALL)}.`,
             '<span class="nav">Не для навигации</span> — всегда пользуйтесь официальными картами и пособиями.',
         ],
@@ -129,7 +145,7 @@ export function renderGuide({ lang, data, css, link, supportUrl, shotsUrl }) {
     const L = data.languages[lang];
     const ui = L.ui;
     const sh = L.shots;
-    const w = words(lang, ui, data.languages.en.ui);
+    const w = words(lang, ui, data.languages.en.ui, data.languages.en.phone);
     const base = `${shotsUrl}/${lang}`;
     const common = `${shotsUrl}/common`;
     const p = data.plugin;
@@ -145,9 +161,16 @@ export function renderGuide({ lang, data, css, link, supportUrl, shotsUrl }) {
         step(5, w.s5t, w.s5, shot(base, sh.install, 72, [{ label: '5', at: 'right' }])),
         step(6, w.s6t, w.s6(p.aboutText), shot(common, p, 78, [{ label: 'A', at: 'top-right' }, { label: 'B', at: 'inside-left' }])),
     ];
+    const ph = L.phone;
+    const phoneShots = ph ? [shot(base, sh.phoneMenu, 26, [{ label: '1', at: 'top-right' }]), shot(base, sh.phoneLogin, 46, [{ label: '2', at: 'below' }]),
+        shot(base, sh.phoneExtend, 46, [{ label: '3', at: 'top-right' }])] : [];
+    const phoneBox = ph ? `<section class="phone"><h3>${w.phoneT}</h3><div class="phone__row">
+${w.phone(ph).map((x, i) => `<div class="phone__col">${phoneShots[i]}<p><b class="pn">${i + 1}</b> ${x}</p></div>`).join('\n')}
+</div><p class="alt">${w.phoneAfter(ph)}</p></section>` : '';
+    const qr = `<div class="qrbox"><b>${w.qrT}.</b> ${w.qr}</div>`;
     const good = `<div class="good"><h3>${w.goodT}</h3><ul>${w.good().map(x => `<li>${x}</li>`).join('')}</ul>
 ${supportUrl ? `<div class="support">${w.support(supportUrl)}</div>` : ''}</div>`;
-    const foot = n => `<div class="foot"><span>${w.credit}</span><span>${w.pageOf(n, 2)}</span></div>`;
+    const foot = n => `<div class="foot"><span>${w.credit}</span><span>${w.pageOf(n, 3)}</span></div>`;
 
     return `<!doctype html><html lang="${w.htmlLang}"><head><meta charset="utf-8"><title>${esc(w.title)}</title><style>${css}</style></head><body>
 <div class="page">
@@ -160,6 +183,11 @@ ${foot(1)}
 ${steps2.join('\n')}
 ${good}
 ${foot(2)}
+</div>
+<div class="page">
+${phoneBox}
+${qr}
+${foot(3)}
 </div>
 </body></html>`;
 }

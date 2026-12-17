@@ -16,6 +16,9 @@
  * One load of https://www.windy.com/plugins per language; then the script only clicks what a reader
  * would click (Menu, "Install Windy Plugin", "Load plugin directly from URL") and types a FICTITIOUS
  * placeholder into the URL field. It never presses the install button and never logs in.
+ * Then the phone layout per language (375 × 812, ?forceDevice=mobile, touch): menu button, Login in the
+ * menu, the "Extend your Windy" block; it opens the gallery and the URL box there only to compare their
+ * controls with the computer's (nothing is typed).
  * The last picture (the plugin open on its About tab) comes from the help harness of
  * scripts/help-shots.mjs (mocked Windy, schematic map, built dist/plugin.js) — no windy.com imagery.
  * The PDFs are printed with the same Chrome (Page.printToPDF). No dependencies beyond Node ≥ 22.
@@ -282,6 +285,108 @@ async function captureWindy(lang, outDir) {
     }
 }
 
+// ------------------------------------------------------------------ windy.com on a phone
+
+const PHONE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
+
+/** A finger tap at the middle of the element `expr` evaluates to. */
+async function tap(cdp, expr) {
+    const b = await cdp.eval(`(() => { const e = ${expr}; if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left + Math.min(r.width / 2, 60), y: r.top + r.height / 2 }; })()`);
+    if (!b) {
+        throw new Error(`nothing to tap: ${expr}`);
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: b.x, y: b.y }] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+}
+
+/**
+ * The phone layout of windy.com (375 × 812, `?forceDevice=mobile`, not logged in): the menu button at
+ * the bottom right, Login at the top of the menu, and the "Extend your Windy" block near the end of
+ * the menu with "Install Windy Plugin". Then checks that the gallery and the "load from URL" box show
+ * the same controls as on a computer (steps 3–5), without typing anything into them.
+ */
+async function capturePhone(lang, outDir, desktopUi) {
+    const dir = mkdtempSync(join(tmpdir(), `vt-install-phone-${lang}-`));
+    const accept = lang === 'ru' ? 'ru-RU,ru' : 'en-US,en';
+    const chrome = await startChrome(dir, [
+        '--enable-unsafe-swiftshader', '--use-angle=swiftshader',
+        `--lang=${lang === 'ru' ? 'ru-RU' : 'en-US'}`, `--accept-lang=${accept}`, `--user-agent=${PHONE_UA}`,
+    ]);
+    const { cdp } = chrome;
+    const shots = {};
+    try {
+        await cdp.send('Emulation.setDeviceMetricsOverride', { width: 375, height: 812, deviceScaleFactor: 2, mobile: true, screenWidth: 375, screenHeight: 812 });
+        await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+        await navigate(cdp, 'https://www.windy.com/?forceDevice=mobile');
+        await cdp.eval(WINDY_JS);
+        await waitFor(cdp, "typeof W !== 'undefined' && W.rootScope && W.rootScope.isMobile && document.querySelector('.mobile-ui__hamburger-icon')", 'the Windy phone page');
+        await sleep(6000);
+        const env = await cdp.eval(`({ lang: document.documentElement.lang, w: innerWidth, h: innerHeight, dpr: devicePixelRatio, avatar: !!document.querySelector('.mobile-ui__avatar') })`);
+        log(`${lang} phone: page lang="${env.lang}", ${env.w}×${env.h} @${env.dpr}x`);
+        if (env.lang !== lang || env.w !== 375 || env.dpr !== 2) {
+            throw new Error(`${lang}: Windy did not render the phone UI in "${lang}" (${JSON.stringify(env)})`);
+        }
+        const ui = {};
+        // ---- the red menu button (bottom right, no label)
+        {
+            const r = await cdp.eval(`(() => { const m = __vg.r(document.querySelector('.mobile-ui__hamburger-icon'));
+                const c = { x: 375 - 150, y: Math.round(m.y - 250), w: 150, h: 0 }; c.h = Math.round(Math.min(812, m.y + m.h + 120) - c.y);
+                return { clip: c, menu: __vg.rel(m, c), label: __vg.txt(document.querySelector('.mobile-ui__hamburger-icon')) }; })()`);
+            await png(cdp, join(outDir, 'phone1-menu-button.png'), r.clip);
+            shots.phoneMenu = { file: 'phone1-menu-button.png', w: r.clip.w, h: r.clip.h, callouts: [{ rect: r.menu }] };
+            ui.menuButtonLabel = r.label;
+        }
+        // ---- the menu: Login at the top
+        await tap(cdp, "document.querySelector('.mobile-ui__hamburger-icon')");
+        await waitFor(cdp, "document.querySelector('[data-testid=\"install-plugin\"]')", 'the open phone menu');
+        await sleep(2000);
+        {
+            const r = await cdp.eval(`(() => { const it = document.querySelector('[data-testid="install-plugin"]'), menu = it.closest('.plugin__content'), login = menu.querySelector('a');
+                const m = __vg.r(menu), l = __vg.r(login);
+                const c = { x: Math.round(m.x), y: 0, w: Math.round(375 - m.x), h: Math.round(l.y + l.h + 14) };
+                return { clip: c, login: __vg.rel(l, c), text: __vg.txt(login) }; })()`);
+            await png(cdp, join(outDir, 'phone2-login.png'), r.clip);
+            shots.phoneLogin = { file: 'phone2-login.png', w: r.clip.w, h: r.clip.h, callouts: [{ rect: r.login }] };
+            ui.login = r.text;
+        }
+        // ---- scrolled almost to the end: the "Extend your Windy" block
+        await cdp.eval(`document.querySelector('[data-testid="install-plugin"]').scrollIntoView({ block: 'center' })`);
+        await sleep(1200);
+        {
+            const r = await cdp.eval(`(() => { const it = document.querySelector('[data-testid="install-plugin"]'), sec = it.closest('section'), head = sec.querySelector('.mm-section__subtitle');
+                const s = __vg.r(sec), menu = __vg.r(it.closest('.plugin__content'));
+                const top = Math.min(s.y, __vg.r(head).y); const c = { x: Math.round(menu.x), y: Math.round(top - 10), w: Math.round(375 - menu.x), h: Math.round(s.y + s.h + 10 - (top - 10)) };
+                return { clip: c, item: __vg.rel(__vg.r(it), c), block: __vg.txt(head), text: __vg.txt(it) }; })()`);
+            await png(cdp, join(outDir, 'phone3-extend.png'), r.clip);
+            shots.phoneExtend = { file: 'phone3-extend.png', w: r.clip.w, h: r.clip.h, callouts: [{ rect: r.item }] };
+            ui.extendBlock = r.block;
+            ui.installWindyPlugin = r.text;
+        }
+        // ---- the gallery and the "load from URL" box: the same controls as on a computer?
+        await tap(cdp, "document.querySelector('[data-testid=\"install-plugin\"]')");
+        await waitFor(cdp, '__vg.loadLink() && __vg.loadLink().getBoundingClientRect().width > 0', 'the phone plugin gallery');
+        await sleep(1500);
+        ui.loadUrl = await cdp.eval('__vg.txt(__vg.loadLink())');
+        await tap(cdp, '__vg.loadLink()');
+        await waitFor(cdp, "[...document.querySelectorAll('input[type=text]')].some(e => e.value.startsWith('https://windy-plugins.com'))", 'the phone "load from URL" box');
+        await sleep(800);
+        const box = await cdp.eval(`(() => { const i = [...document.querySelectorAll('input[type=text]')].find(e => e.value.startsWith('https://windy-plugins.com')), b = i.closest('section');
+            return { label: __vg.txt(b.querySelector('label')).replace(/:$/, ''), btn: __vg.txt([...b.querySelectorAll('.button')].pop()) }; })()`);
+        ui.urlLabel = box.label;
+        ui.installUntrusted = box.btn;
+        ui.sameAsDesktop = ui.loadUrl === desktopUi.loadUrl && ui.urlLabel === desktopUi.urlLabel && ui.installUntrusted === desktopUi.installUntrusted
+            && ui.installWindyPlugin === desktopUi.installWindyPlugin;
+        if (!ui.extendBlock || !ui.installWindyPlugin || !ui.login) {
+            throw new Error(`${lang} phone: unexpected UI strings ${JSON.stringify(ui)}`);
+        }
+        log(`${lang} phone: "${ui.login}", "${ui.extendBlock}" → "${ui.installWindyPlugin}", steps 3–5 same as on a computer: ${ui.sameAsDesktop}`);
+        return { shots, ui };
+    } finally {
+        await chrome.close();
+        cleanup(dir);
+    }
+}
+
 // ------------------------------------------------------------------ the plugin (help harness)
 
 async function capturePlugin(outDir) {
@@ -336,6 +441,9 @@ async function capture() {
         const d = join(SHOTS, lang);
         mkdirSync(d, { recursive: true });
         data.languages[lang] = await captureWindy(lang, d);
+        const phone = await capturePhone(lang, d, data.languages[lang].ui);
+        Object.assign(data.languages[lang].shots, phone.shots);
+        data.languages[lang].phone = phone.ui;
     }
     writeFileSync(SHOTS_JSON, JSON.stringify(data, null, 1) + '\n');
     log(`screenshots and ${SHOTS_JSON} written`);

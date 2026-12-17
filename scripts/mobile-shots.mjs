@@ -8,11 +8,11 @@
  *
  * Uses the harness of scripts/help-shots.mjs (mocked Windy modules and Leaflet on a schematic map,
  * no Windy imagery). The phone page imitates Windy's mobile page for a `mobileUI: 'fullscreen'`
- * plugin as measured on the windy.com client v52.0.1: the `.plugin-mobile-bottom-slide` bottom
- * sheet (with `.closing-x` and `.resize-handle-height`), the right-hand button column
- * (`section.mobile-ui`, bottom 83 px, right 5 px, 50 px wide), the timeline (`#plugin-mobile-calendar`,
- * 45 px above an 18 px legend) and its time bubble (`.timecode`), drawn as grey placeholders, and
- * sets `rootScope.isMobile` — so src/windy/phoneLayout.ts measures and places exactly as on windy.com.
+ * plugin as measured on the windy.com client v52.0.1 (phoneHtml() in scripts/help-shots.mjs): the
+ * `.plugin-mobile-bottom-slide` bottom sheet (with `.closing-x` and `.resize-handle-height`), the
+ * right-hand button column (`section.mobile-ui`), the timeline (`#plugin-mobile-calendar`) and its
+ * time bubble (`.timecode`), drawn as simple look-alikes, and sets `rootScope.isMobile` — so
+ * src/windy/phoneLayout.ts measures and places exactly as on windy.com.
  *
  * Checks (the run fails on any): drawer from the right, hidden by default with a voyage, never wider
  * than the screen; the tab and the time bar do not overlap Windy's buttons, timeline or time bubble,
@@ -28,7 +28,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import jsQR from 'jsqr';
 
-import { HARNESS_CSS, HARNESS_JS, landRings, launch, setSize } from './help-shots.mjs';
+import { HARNESS_CSS, HARNESS_JS, landRings, launch, phoneHtml, setSize } from './help-shots.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const PREVIEW = join(ROOT, 'help-preview');
@@ -36,30 +36,6 @@ const LINK_BASE = 'https://www.windy.com/plugin/voyage-tracker/';
 const HOUR = 3600e3;
 const log = (...a) => console.log('[mobile-shots]', ...a);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-
-const PHONE_CSS = `
-html { overflow: hidden; }
-body { width: 100vw !important; height: 100vh !important; overflow: hidden; }
-#map, #mapinner, #callouts { width: 100vw !important; height: 100vh !important; }
-/* Windy's Leaflet map pane is transformed, so its markers stay inside the map's stacking context */
-#map { z-index: 0; isolation: isolate; }
-/* Windy's mobile bottom sheet (index.css v52.0.1, abridged) */
-.plugin-mobile-bottom-slide { position: fixed; left: 0; right: 0; bottom: 0; top: 35%; box-sizing: border-box; background: #3b3b3b; color: #fff;
-  border-radius: 8px 8px 0 0; transition: transform .5s; }
-.plugin-mobile-bottom-slide .plugin__mobile-header { display: block; position: absolute; top: 0; left: 0; right: 0; height: 35px; }
-.plugin-mobile-bottom-slide .plugin__content { position: absolute; top: 35px; left: 0; right: 0; bottom: 0; overflow-y: auto; padding: 0 25px 100px; }
-.plugin-mobile-bottom-slide .plugin__title { font-size: 22px; text-align: center; }
-.closing-x { position: absolute; top: 5px; right: 5px; width: 20px; height: 20px; z-index: 10; }
-.resize-handle-height { position: absolute; top: 0; left: 80px; right: 80px; height: 24px; z-index: 10; }
-/* placeholders for Windy's own phone controls (geometry as measured on windy.com, not the plugin) */
-.mobile-ui { position: fixed; right: 5px; bottom: 83px; display: flex; flex-direction: column; gap: 1px; }
-.mobile-ui > * { display: block; width: 50px; height: 43px; border-radius: 50%; background: rgba(40, 40, 40, .78); }
-.mobile-ui__avatar { height: 45px !important; background: #1d4f91 !important; margin-top: 6px; }
-.mobile-ui__hamburger-icon { height: 50px !important; background: #a31c23 !important; margin-top: 12px; }
-#plugin-mobile-calendar { position: fixed; left: 0; right: 0; bottom: 18px; height: 45px; background: #2a2a2a; color: #ddd; font: 15px/45px Arial; text-align: center; }
-#legend-mobile { position: fixed; left: 0; right: 0; bottom: 0; height: 18px; background: linear-gradient(90deg, #5b5bd6, #3fb0a0, #e0c640, #d65b5b); }
-.timecode { position: fixed; bottom: 63px; left: calc(50% - 40px); width: 80px; height: 32px; border-radius: 4px; background: #e8a33a; color: #fff; font: 15px/32px Arial; text-align: center; }
-`;
 
 const EXTRA_JS = `
 window.__copied = [];
@@ -86,24 +62,6 @@ window.tapTab = () => { const t = document.querySelector('.vt-m-tab'); t.dispatc
 window.press = async (label, ms) => { const b = [...document.querySelectorAll('.vt-m-bar button')].find(x => x.textContent === label); if (!b) throw new Error('no map button ' + label);
   b.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); await new Promise(r => setTimeout(r, ms)); b.dispatchEvent(new PointerEvent('pointerup', { bubbles: true })); b.click(); };
 `;
-
-const PHONE_CONTROLS = `<section class="mobile-ui"><span class="mobile-ui__icon"></span><span class="mobile-ui__icon"></span><span class="mobile-ui__icon"></span><div class="mobile-ui__avatar"></div><span class="mobile-ui__hamburger-icon"></span></section>
-<div id="plugin-mobile-calendar">Windy timeline (placeholder)</div><div class="timecode">7 AM</div><div id="legend-mobile"></div>`;
-
-function phoneHtml() {
-    return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${HARNESS_CSS}${PHONE_CSS}</style>
-<script>window.__PHONE = true; window.__MAP_W = innerWidth; window.__MAP_H = innerHeight;</script>
-<script src="harness.js"></script></head><body>
-<div id="map"><div id="mapinner"><svg id="mapsvg" width="100%" height="3000"></svg><div id="markers"></div></div></div>
-${PHONE_CONTROLS}
-<span data-plugin="plugins"><div class="plugin-mobile-bottom-slide top-border dark-content open" id="sheet"><div class="closing-x">✕</div><div class="resize-handle-height"></div></div></span>
-<div id="callouts"></div>
-<script type="module">
-import Plugin from './plugin.js';
-window.__app = new Plugin({ target: document.getElementById('sheet') });
-setTimeout(() => { window.__ready = true; }, 300);
-</script></body></html>`;
-}
 
 function desktopHtml() {
     return `<!doctype html><html><head><meta charset="utf-8"><style>${HARNESS_CSS}</style>

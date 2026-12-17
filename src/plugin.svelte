@@ -381,7 +381,7 @@
             Not for navigation — always use official charts and publications.<br />
             Forecast data © Windy.com and the model providers.<br />
             Distances on WGS84: RL = rhumb line, GC = great circle (geodesic). Times in UTC or the ship's clock selected above (stored in UTC).<br />
-            {#if IS_RELEASE}Checks GitHub once a day for a new version.{/if}
+            {#if IS_RELEASE}Checks GitHub for a new version each time it opens.{/if}
             {#if config.repository && !config.repository.includes('OWNER')}
                 <br /><a class="vt__link" href={config.repository} target="_blank" rel="noopener noreferrer">{config.repository.replace(/^https?:\/\//, '')}</a>
             {/if}
@@ -435,7 +435,7 @@
         timeInput,
     } from './lib/format';
     import { copyText, downloadText, loadState, MAP_STEPS, noShortcuts, patchStoredUpdate, saveState } from './lib/storage';
-    import { availableUpdate, isCheckDue, isNewer, showStrip } from './core/update';
+    import { availableUpdate, isNewer, showStrip } from './core/update';
     import type { UpdateState } from './core/update';
     import {
         accumulateNm,
@@ -591,10 +591,14 @@
         settings = { ...settings, update: { ...(settings.update ?? {}), ...patch } };
     }
 
-    /** Automatic check at most once a day (`force` = "Check now"). Failures are silent. */
+    /**
+     * One check every time the plugin opens (`force` = "Check now": the same request, with a label).
+     * No waiting period: a version released an hour ago must be offered on the next opening.
+     * Failures are silent.
+     */
     async function runCheck(force: boolean) {
         const now = Date.now();
-        if (checking || (!force && !isCheckDue(settings.update?.triedAt, now))) {
+        if (checking) {
             return;
         }
         checking = true;
@@ -1810,6 +1814,8 @@
     .vt__guide {
         display: block;
         width: 100%;
+        /* Windy's .button has a 0.5em side margin: with width 100% the button stuck out of the pane */
+        margin: 6px 0;
         font-weight: bold;
     }
     .vt__news {

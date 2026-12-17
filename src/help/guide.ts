@@ -19,7 +19,7 @@ export const GUIDE: GuideSection[] = [
             'File → Open file…: the route file saved from the ECDIS (RTZ is best; GPX, CSV and Excel also work). You can also drop the file on the panel.',
             'Paste voyage: a route copied from an e-mail or another program. To type positions, use Route → “Enter or paste waypoints as text”.',
             'Check the preview: number of waypoints, first and last point, total distance. The route is drawn in orange on the map.',
-            'Replace route to accept it. Your ETD and speeds stay unless you tick “Use ETD / leg speeds from the file”.',
+            'Replace route to accept it. Your ETD and speeds stay unless you tick “Use ETD from the file” or “Use leg speeds from the file” (shown when the file has them).',
         ],
     },
     {
@@ -41,7 +41,6 @@ export const GUIDE: GuideSection[] = [
             'Jump to ETD, Now or ETA, or step back and forward by 3, 6 or 24 hours.',
             'Follow ship keeps the map centred on the vessel.',
             'Ship info: the Windy layer on show at the ship; the arrow ⌄ opens wind, waves, swell and rain there.',
-            'On a phone: the panel slides in from the right edge (🚢 tab) and hides again to show the ship; then −3h / Now / +3h on the map step the time (hold − or + for 24 h).',
         ],
         note: 'Bubble arrows point where the wind blows and the waves go; the degrees are where they come from (current: where it sets). Rain %: share of forecast models and neighbouring hours that show rain at this position — not an official probability.',
     },
@@ -49,7 +48,7 @@ export const GUIDE: GuideSection[] = [
         id: 'weather',
         title: 'Weather along the route',
         lines: [
-            'Choose the step: a line every 3, 6, 12 or 24 hours.',
+            'Every: a line every 3, 6, 12 or 24 hours.',
             'Refresh weather loads wind, gusts, waves and swell at each position of the ship. Nothing is loaded until you press it.',
             'Click a line: the timeline and the map go to that time and place.',
             'Copy table to paste it into an e-mail or a spreadsheet.',
@@ -91,10 +90,32 @@ export const GUIDE: GuideSection[] = [
         lines: [
             'Save voyage JSON keeps everything: route, ETD, speeds, reports and the deviation.',
             'Copy voyage link to send the voyage by e-mail (it opens where the plugin is installed).',
-            'Show QR: the same link as a QR code — scan it with the phone camera to open the voyage on the phone (plugin installed there).',
+            'Show QR: the same link as a QR code for a phone or another computer — see “Voyage to another device”.',
             'To reload: Open file… with the saved file, or Paste voyage.',
         ],
         note: 'The voyage also stays in this browser between sessions. Version, licence and “Support the project”: the About tab, which also opens this guide.',
+    },
+    {
+        id: 'qr',
+        title: 'Voyage to another device (QR code)',
+        lines: [
+            'File → Show QR. The code holds the voyage: route, ETD, speeds, stays, reports, ship’s time and the deviation.',
+            'On the other phone or computer: scan with the camera and open the link in the web browser. There you must be logged in to Windy, with Voyage Tracker installed.',
+            'A long route is thinned to fit (e.g. 400 → 114 points, max deviation < 0.1 NM). Still too long: “Route too long for a QR code” — Save voyage JSON and send the file.',
+        ],
+        note: 'If that device already has a voyage, it asks before replacing it. To give the voyage to another person: the same code, or Copy voyage link.',
+    },
+    {
+        id: 'phone',
+        title: 'On a phone',
+        lines: [
+            '🚢 tab on the right edge: tap to show the panel (or swipe left).',
+            'Panel hidden: −3h / Now / +3h move the Windy timeline. Hold − or + for 24 h.',
+            'Tap the ship’s bubble to open wind, waves, swell and rain.',
+            '› hides the panel; route, ship and bubble stay on the map. ✕ closes Voyage Tracker.',
+            'Map buttons: show or hide −/Now/+ on the map. Step: 1, 3, 6, 12 or 24 h.',
+        ],
+        note: 'Windy’s own menu (≡) closes the plugin; open it again from the menu.',
     },
 ];
 

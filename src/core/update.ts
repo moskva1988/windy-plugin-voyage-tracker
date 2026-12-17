@@ -11,9 +11,6 @@
 export const INSTALL_URL_PREFIX = 'https://windy-plugins.com/18311901/windy-plugin-voyage-tracker/';
 export const INSTALL_URL_SUFFIX = '/plugin.min.js';
 
-/** At most one automatic check per this interval. */
-export const CHECK_INTERVAL_MS = 24 * 3600_000;
-
 /** Longest release note kept (characters). */
 export const NOTES_MAX = 80;
 
@@ -28,7 +25,7 @@ export interface LatestInfo {
 
 /** What the plugin keeps between sessions (inside its settings). */
 export interface UpdateState {
-    /** Last automatic or manual check attempt (ms), successful or not */
+    /** Last check attempt (ms), successful or not; informational, it does not delay the next check */
     triedAt?: number;
     /** Last successful check (ms) */
     checkedAt?: number;
@@ -69,14 +66,6 @@ export function compareVersions(a: unknown, b: unknown): -1 | 0 | 1 | null {
 /** True only when `candidate` is a version strictly newer than `current`; anything unparsable → false. */
 export function isNewer(candidate: unknown, current: unknown): boolean {
     return compareVersions(candidate, current) === 1;
-}
-
-/** Is an automatic check due? (never tried, 24 h passed, or the clock went back by more than a day) */
-export function isCheckDue(triedAt: number | undefined, now: number, interval = CHECK_INTERVAL_MS): boolean {
-    if (typeof triedAt !== 'number' || !Number.isFinite(triedAt)) {
-        return true;
-    }
-    return now - triedAt >= interval || triedAt - now > interval;
 }
 
 /** The only install URL accepted for `version`. */

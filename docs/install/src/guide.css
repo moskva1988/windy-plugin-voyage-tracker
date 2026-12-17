@@ -91,3 +91,16 @@ body {
 }
 .support { font-size: 9pt; color: #555; margin-top: 2.5mm; }
 .support a { color: #555; }
+
+/* on a phone (page 2): three small screenshots, one line under each */
+.phone { margin-top: 3mm; padding: 2.5mm 4mm 1.5mm; border: 0.5mm solid #c62828; border-radius: 2mm; }
+.phone h3 { margin: 0 0 2mm; font-size: 13pt; }
+.phone__row { display: flex; gap: 5mm; align-items: flex-start; }
+.phone__col { flex: 1 1 0; min-width: 0; font-size: 10pt; }
+.phone__col:first-child { flex: 0 0 34mm; }
+.phone__col .shot { margin: 0 auto 1.5mm; }
+.phone__col p { margin: 0; }
+.phone .alt { margin: 1.5mm 0 0; }
+.pn { display: inline-block; width: 4.6mm; height: 4.6mm; border-radius: 50%; background: #ffd600; border: 0.35mm solid #000; text-align: center;
+    font: bold 8.5pt/4mm Arial, sans-serif; }
+.qrbox { margin-top: 3mm; padding: 2.2mm 3mm; background: #eef5fb; border-left: 1.2mm solid #2a6fb0; border-radius: 1mm; font-size: 10.5pt; }

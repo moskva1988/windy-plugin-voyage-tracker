@@ -122,6 +122,10 @@ export async function setSize(cdp, width, height, mobile = false) {
 }
 
 async function open(cdp, url) {
+    return open_(cdp, url);
+}
+
+async function open_(cdp, url) {
     const loaded = cdp.once('Page.loadEventFired');
     await cdp.send('Page.navigate', { url });
     await Promise.race([loaded, sleep(15000).then(() => { throw new Error(`load timeout: ${url}`); })]);
@@ -142,22 +146,43 @@ export function landRings() {
     return m ? m[1] : '[]';
 }
 
+/**
+ * The page around the plugin imitates what Windy gives a plugin. Values MEASURED on windy.com (client
+ * v52.0.1, 2026-12-17, computed styles of the built DEV plugin loaded into the page, desktop pane and
+ * `?forceDevice=mobile`); the rules are written here, Windy's stylesheet is not copied. Windy has NO
+ * rule for `button--variant-orange`: those buttons look like every other `.button` (dark red).
+ */
+const WINDY_FONT = '-apple-system, system-ui, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif';
 export const HARNESS_CSS = `
 html, body { margin: 0; padding: 0; background: #222; }
-body { width: ${WIN_W}px; height: ${WIN_H}px; overflow: hidden; font: 13px/1.35 -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif; }
+body { width: ${WIN_W}px; height: ${WIN_H}px; overflow: hidden; font-family: ${WINDY_FONT}; font-size: 14px; line-height: normal; }
+/* Windy's base reset */
+body, div, dl, dt, dd, ul, ol, li, pre, form, fieldset, input, textarea, blockquote, th, td, table { margin: 0; padding: 0; }
+table { border-collapse: collapse; }
+td { text-align: center; }
+select, textarea, input { font-family: ${WINDY_FONT}; }
 #map { position: absolute; left: 0; top: 0; width: 820px; height: ${WIN_H}px; overflow: hidden; background: #a9cde0; }
 #mapinner { position: absolute; left: 0; top: 0; width: 820px; height: 100%; }
 #mapsvg { position: absolute; left: 0; top: 0; }
 #markers { position: absolute; left: 0; top: 0; }
 #markers > div { position: absolute; }
-#pane { position: absolute; left: 820px; top: 0; width: 460px; min-height: ${WIN_H}px; box-sizing: border-box; padding: 0 12px 20px;
-  background: #3b3b3b; color: #fff; box-shadow: -2px 0 8px rgba(0,0,0,0.5); }
+/* Windy's right-hand pane (plugin-rhpane dark-content): 460 px, content padding 25 / 25 / 100 */
+#pane { position: absolute; left: 820px; top: 0; width: 460px; min-height: ${WIN_H}px; box-sizing: border-box; padding: 0;
+  background: rgb(60, 60, 60); color: rgb(236, 236, 236); }
+#pane > #app > .plugin__content { padding: 25px 25px 100px; }
+.plugin__content { color: rgb(236, 236, 236); background-color: rgb(60, 60, 60); box-sizing: border-box; }
+.plugin__content p { margin-top: 0.5em; line-height: 1.5; }
 #callouts { position: absolute; left: 0; top: 0; width: ${WIN_W}px; height: ${WIN_H}px; pointer-events: none; z-index: 99999; }
 .plugin__mobile-header { display: none; }
-.plugin__title { font-size: 17px; font-weight: bold; padding: 12px 30px 10px 20px; }
-.plugin__title--chevron-back::before { content: '‹'; position: absolute; left: 2px; top: 6px; font-size: 24px; }
-.button { display: inline-block; border: 0; border-radius: 4px; background: #5c5c5c; color: #fff; padding: 4px 10px; font: inherit; font-size: 12px; cursor: pointer; }
-.button--variant-orange { background: #f5a623; color: #000; }
+.plugin__title { line-height: 1; position: relative; text-align: left; color: rgb(255, 243, 225); margin-bottom: 25px; font-size: 28px; font-weight: 300; }
+.plugin__title--chevron-back { cursor: pointer; max-width: fit-content; }
+/* Windy draws a "<" from its icon font, 0.7 em, before the title */
+.plugin__title--chevron-back::before { content: ''; display: inline-block; width: 0.3em; height: 0.3em; margin: 0 0.5em 0 0.15em; border-left: 0.09em solid currentColor;
+  border-bottom: 0.09em solid currentColor; transform: rotate(45deg); vertical-align: middle; position: relative; top: -0.08em; }
+/* Windy's .button (dark-content: --color-ui-primary #9d0300, --color-white #f8f8f8); .size-xs = 10 px */
+.button { cursor: pointer; appearance: none; text-align: center; box-sizing: border-box; color: #f8f8f8; background-color: #9d0300; border: 0; border-radius: 2em;
+  outline: none; justify-content: center; align-items: center; margin: 0.5em; padding: 0.25em 1em; font-weight: 300; line-height: normal; display: inline-flex; position: relative; }
+.size-xs { font-size: 10px; }
 .co-box { position: absolute; border: 2.5px solid #ff3d00; border-radius: 5px; box-shadow: 0 0 0 1px rgba(0,0,0,0.6); }
 .co-num { position: absolute; width: 24px; height: 24px; margin: -12px 0 0 -12px; border-radius: 50%; background: #ffd600; border: 2px solid #000;
   box-sizing: border-box; color: #000; font: bold 13px/20px Arial, sans-serif; text-align: center; box-shadow: 0 1px 3px rgba(0,0,0,0.6); }
@@ -361,7 +386,7 @@ const SHOTS = {
     setVal($('.vt__tzsel select'), '480'); await wait(80);
     const labels = $$('.vt__grid label');
     const rows = $$('.wpl__row');
-    const clip = paneClip(rect('.vt__status').y - 6, rect(rows[3]).y + rect(rows[3]).h + 6);
+    const clip = paneClip(rect('.vt__status').y - 6, rect(rows[2]).y + rect(rows[2]).h + 6);
     return { clip, callouts: [
       { n: 1, rect: rect('.vt__tzsel') },
       { n: 2, rect: union(rect(labels[2]), rect(labels[3])) },
@@ -454,8 +479,38 @@ const SHOTS = {
     return { clip, callouts: [
       { n: 1, rect: rect(byText('button', 'Save voyage JSON')) },
       { n: 2, rect: rect(byText('button', 'Copy voyage link')) },
-      { n: 3, rect: union(rect('.vt__file'), rect(byText('button', 'Paste voyage'))) } ] };
+      { n: 3, rect: rect(byText('button', 'Show QR')) },
+      { n: 4, rect: union(rect('.vt__file'), rect(byText('button', 'Paste voyage'))) } ] };
   },
+  async qr() {
+    await tab('File');
+    byText('button', 'Show QR').click();
+    for (let i = 0; i < 100 && !$('.qr__code svg'); i++) await wait(100);
+    await wait(150);
+    const sec = $$('.vt__section')[1], q = $('.qr');
+    const clip = paneClip(rect(sec).y - 6, rect(q).y + rect(q).h + 6);
+    return { clip, scale: 0.8, callouts: [
+      { n: 1, rect: rect(byText('button', 'Hide QR')) },
+      { n: 2, rect: rect('.qr__code'), at: 'right' },
+      { n: 3, rect: rect('.qr__facts') } ] };
+  },
+};
+
+/** Phone page only: the drawer hidden (tab, map time buttons, ship bubble) or open (header, map-button settings). */
+window.phoneShot = async open => {
+  const t = $('.vt-m-tab');
+  const isOpen = () => !$('.vt-m--hidden');
+  if (isOpen() !== open) { t.dispatchEvent(new PointerEvent('pointerdown', { clientX: 5, bubbles: true })); t.dispatchEvent(new PointerEvent('pointerup', { clientX: 5, bubbles: true })); }
+  await wait(500);
+  const clip = { x: 0, y: 0, w: innerWidth, h: innerHeight };
+  if (!open) {
+    drawCallouts([{ n: 1, rect: rect(t) }, { n: 2, rect: rect('.vt-m-bar') }, { n: 3, rect: rect('.vt-bub__box'), at: 'right' }], clip);
+  } else {
+    const b = $$('.vt__mbtn');
+    drawCallouts([{ n: 4, rect: union(rect(b[0]), rect(b[1])) }, { n: 5, rect: rect('.vt__maprow') }], clip);
+  }
+  await wait(30);
+  return { clip, errors: __errors };
 };
 
 window.wpMap = async (lon0, lon1, latTop) => {
@@ -501,9 +556,68 @@ setTimeout(() => { window.__ready = true; }, 300);
 </body></html>`;
 }
 
+// ------------------------------------------------------------------ phone page (also used by scripts/mobile-shots.mjs)
+
+/**
+ * Windy's phone page around a `mobileUI: 'fullscreen'` plugin, as measured on windy.com (client
+ * v52.0.1, 375 × 812, `?forceDevice=mobile`, not logged in): the bottom sheet the plugin is mounted
+ * in (#3c3c3c, 14 px), the right-hand button column (four plain white icons, 43 px each, then the
+ * red round menu button 50 px, 10 px lower; 83 px from the bottom, 5 px from the right), the
+ * timeline (45 px, above an 18 px colour legend) and its gold time bubble. Windy's own controls are
+ * simple look-alikes (the icons are text symbols), the plugin is the real built one.
+ */
+export const PHONE_CSS = `
+html { overflow: hidden; }
+body { width: 100vw !important; height: 100vh !important; overflow: hidden; }
+#map, #mapinner, #callouts { width: 100vw !important; height: 100vh !important; }
+/* Windy's Leaflet map pane is transformed, so its markers stay inside the map's stacking context */
+#map { z-index: 0; isolation: isolate; }
+.plugin-mobile-bottom-slide { position: fixed; left: 0; right: 0; bottom: 0; top: 35%; box-sizing: border-box; background: rgb(60, 60, 60); color: rgb(236, 236, 236);
+  font-size: 14px; border-radius: 8px 8px 0 0; transition: transform .5s; }
+.plugin-mobile-bottom-slide .plugin__mobile-header { display: block; position: absolute; top: 0; left: 0; right: 0; height: 35px; }
+.plugin-mobile-bottom-slide .plugin__content { position: absolute; top: 35px; left: 0; right: 0; bottom: 0; overflow-y: auto; padding: 0 25px 100px; }
+.plugin-mobile-bottom-slide .plugin__title { font-size: 22px; text-align: center; }
+.closing-x { position: absolute; top: 5px; right: 5px; width: 20px; height: 20px; z-index: 10; }
+.resize-handle-height { position: absolute; top: 0; left: 80px; right: 80px; height: 24px; z-index: 10; }
+.mobile-ui { position: fixed; right: 5px; bottom: 83px; display: flex; flex-direction: column; }
+.mobile-ui > * { display: block; width: 50px; height: 43.2px; color: #fff; font: 26px/43px Arial, sans-serif; text-align: center; text-shadow: 0 0 3px rgba(0, 0, 0, .8); }
+.mobile-ui__hamburger-icon { height: 50px !important; margin-top: 10px; border-radius: 50%; background: #9d0300; font: bold 30px/48px Arial, sans-serif !important;
+  box-shadow: 0 0 0 3px rgba(0, 0, 0, .25), 0 1px 6px rgba(0, 0, 0, .6); }
+#plugin-mobile-calendar { position: fixed; left: 0; right: 0; bottom: 18px; height: 45px; background: rgb(64, 64, 64); color: #f0f0f0; font: 17px/45px ${WINDY_FONT}; }
+#plugin-mobile-calendar .cal-play { position: absolute; left: 0; top: 0; width: 60px; height: 45px; font-size: 24px; text-align: center; }
+#plugin-mobile-calendar .cal-day { position: absolute; left: 110px; }
+#plugin-mobile-calendar .cal-next { position: absolute; left: 260px; padding-left: 10px; background: rgb(52, 52, 52); right: 0; }
+#legend-mobile { position: fixed; left: 0; right: 0; bottom: 0; height: 18px; background: linear-gradient(90deg, #6262c8, #3f7fd0, #3fb0a0, #5ac35a, #c8c840, #d68a4a, #c84a6a); }
+.timecode { position: fixed; bottom: 63px; left: calc(50% - 40px); width: 80px; height: 32px; border-radius: 6px 6px 0 0; background: #d49500; color: #fff; font: 17px/32px ${WINDY_FONT}; text-align: center; }
+`;
+
+export const PHONE_CONTROLS = `<section class="mobile-ui"><span class="mobile-ui__icon">⌂</span><span class="mobile-ui__icon">⚲</span><span class="mobile-ui__icon">⚑</span><span class="mobile-ui__icon">♡</span><span class="mobile-ui__hamburger-icon">≡</span></section>
+<div id="plugin-mobile-calendar"><span class="cal-play">▶</span><span class="cal-day">Friday 13</span><span class="cal-next">Saturday 14</span></div><div class="timecode">3 PM</div><div id="legend-mobile"></div>`;
+
+/** The phone harness page: harness.js (HARNESS_JS + extras) and plugin.js next to it. */
+export function phoneHtml() {
+    return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${HARNESS_CSS}${PHONE_CSS}</style>
+<script>window.__PHONE = true; window.__MAP_W = innerWidth; window.__MAP_H = innerHeight;</script>
+<script src="harness.js"></script></head><body>
+<div id="map"><div id="mapinner"><svg id="mapsvg" width="100%" height="3000"></svg><div id="markers"></div></div></div>
+${PHONE_CONTROLS}
+<span data-plugin="plugins"><div class="plugin-mobile-bottom-slide top-border dark-content open" id="sheet"><div class="closing-x">✕</div><div class="resize-handle-height"></div></div></span>
+<div id="callouts"></div>
+<script type="module">
+import Plugin from './plugin.js';
+window.__app = new Plugin({ target: document.getElementById('sheet') });
+setTimeout(() => { window.__ready = true; }, 300);
+</script></body></html>`;
+}
+
 // ------------------------------------------------------------------ main
 
-const SECTIONS = ['load', 'plan', 'follow', 'weather', 'report', 'deviation', 'export', 'save'];
+const SECTIONS = ['load', 'plan', 'follow', 'weather', 'report', 'deviation', 'export', 'save', 'qr'];
+/** Pictures made on the phone page: two phone screens side by side */
+const PHONE_SECTIONS = ['phone'];
+const PHONE_W = 375;
+const PHONE_H = 812;
+const PHONE_SCALE = 0.7;
 
 async function main() {
     log('building the plugin …');
@@ -524,7 +638,7 @@ async function main() {
         const images = {};
         let total = 0;
         for (const id of SECTIONS) {
-            const flags = id === 'follow' || id === 'weather' || id === 'load' || id === 'plan' || id === 'report' || id === 'save' ? 'nodev' : '';
+            const flags = id === 'qr' ? 'huge' : id === 'follow' || id === 'weather' || id === 'load' || id === 'plan' || id === 'report' || id === 'save' ? 'nodev' : '';
             await open(cdp, `file://${join(dir, 'index.html')}?shot=${id}#${flags}`);
             const r = await cdp.eval(`runShot(${JSON.stringify(id)})`);
             if (r.errors.length) {
@@ -539,6 +653,35 @@ async function main() {
             images[id] = { src: `data:image/webp;base64,${shot.data}`, w, h };
             log(`${id}: ${w}×${h}, ${(bytes / 1024).toFixed(1)} KB`);
         }
+        // phone: the drawer hidden and open, side by side
+        writeFileSync(join(dir, 'phone.html'), phoneHtml());
+        await cdp.send('Emulation.setDeviceMetricsOverride', { width: PHONE_W, height: PHONE_H, deviceScaleFactor: 1, mobile: true });
+        const screens = [];
+        for (const open of [false, true]) {
+            await open_(cdp, `file://${join(dir, 'phone.html')}?phone=${open}#nodev`);
+            const r = await cdp.eval(`phoneShot(${open})`);
+            if (r.errors.length) {
+                throw new Error(`phone: ${r.errors.join('; ')}`);
+            }
+            const s = await cdp.send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width: PHONE_W, height: PHONE_H, scale: PHONE_SCALE } });
+            screens.push(s.data);
+        }
+        {
+            const sw = Math.round(PHONE_W * PHONE_SCALE), sh = Math.round(PHONE_H * PHONE_SCALE), gap = 10;
+            writeFileSync(join(dir, 'pair.html'), `<!doctype html><html><head><style>html,body{margin:0;background:#fff}img{position:absolute;top:0;width:${sw}px;height:${sh}px}</style></head><body>
+<img src="data:image/png;base64,${screens[0]}" style="left:0"><img src="data:image/png;base64,${screens[1]}" style="left:${sw + gap}px"></body></html>`);
+            await setSize(cdp, 2 * sw + gap, sh);
+            const loaded = cdp.once('Page.loadEventFired');
+            await cdp.send('Page.navigate', { url: `file://${join(dir, 'pair.html')}` });
+            await loaded;
+            await sleep(150);
+            const shot = await cdp.send('Page.captureScreenshot', { format: 'webp', quality: QUALITY, clip: { x: 0, y: 0, width: 2 * sw + gap, height: sh, scale: 1 } });
+            const bytes = Buffer.from(shot.data, 'base64').length;
+            total += bytes;
+            images.phone = { src: `data:image/webp;base64,${shot.data}`, w: 2 * sw + gap, h: sh };
+            log(`phone: ${2 * sw + gap}×${sh}, ${(bytes / 1024).toFixed(1)} KB`);
+        }
+        await setSize(cdp, WIN_W, WIN_H);
         const body = `// GENERATED by scripts/help-shots.mjs — do not edit. Run \`npm run help-shots\` to regenerate.
 // Renders of the plugin's own UI against a schematic map (no Windy imagery). WebP, quality ${QUALITY}.
 export interface HelpImage {
@@ -614,7 +757,7 @@ export const HELP_IMAGES: Record<string, HelpImage> = ${JSON.stringify(images, n
         // contact sheet
         const sheet = `<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0;padding:16px;background:#fff;font:14px Arial,sans-serif;width:1240px}
 .g{display:grid;grid-template-columns:repeat(2,600px);gap:20px}figure{margin:0}img{max-width:600px;border:1px solid #bbb}figcaption{font-weight:bold;margin:4px 0}</style></head><body>
-<div class="g">${SECTIONS.map((id, i) => `<figure><figcaption>${i + 1}. ${id} — ${images[id].w}×${images[id].h}</figcaption><img src="${images[id].src}"></figure>`).join('')}</div></body></html>`;
+<div class="g">${[...SECTIONS, ...PHONE_SECTIONS].map((id, i) => `<figure><figcaption>${i + 1}. ${id} — ${images[id].w}×${images[id].h}</figcaption><img src="${images[id].src}"></figure>`).join('')}</div></body></html>`;
         writeFileSync(join(dir, 'sheet.html'), sheet);
         await setSize(cdp, 1272, 800);
         const loaded = cdp.once('Page.loadEventFired');

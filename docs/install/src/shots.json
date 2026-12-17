@@ -1,5 +1,5 @@
 {
- "captured": "2026-12-17T03:18:21.242Z",
+ "captured": "2026-12-17T09:04:03.333Z",
  "windyVersion": "",
  "languages": {
   "en": {
@@ -78,6 +78,51 @@
        }
       }
      ]
+    },
+    "phoneMenu": {
+     "file": "phone1-menu-button.png",
+     "w": 150,
+     "h": 383,
+     "callouts": [
+      {
+       "rect": {
+        "x": 95,
+        "y": 250,
+        "w": 50,
+        "h": 50
+       }
+      }
+     ]
+    },
+    "phoneLogin": {
+     "file": "phone2-login.png",
+     "w": 290,
+     "h": 124,
+     "callouts": [
+      {
+       "rect": {
+        "x": 21.5,
+        "y": 63,
+        "w": 68.8,
+        "h": 47
+       }
+      }
+     ]
+    },
+    "phoneExtend": {
+     "file": "phone3-extend.png",
+     "w": 290,
+     "h": 124,
+     "callouts": [
+      {
+       "rect": {
+        "x": 20,
+        "y": 61.1,
+        "w": 255,
+        "h": 28.2
+       }
+      }
+     ]
     }
    },
    "ui": {
@@ -107,6 +152,16 @@
      "PLUGINS_INSTALL_UNTRUSTED": "Install untrusted plugin",
      "PLUGINS_UNTRUSTED": "Installing plugins from untrusted sources can be dangerous. Install plugins only from sources you trust."
     }
+   },
+   "phone": {
+    "menuButtonLabel": "",
+    "login": "Login",
+    "extendBlock": "Extend your Windy",
+    "installWindyPlugin": "Install Windy Plugin",
+    "loadUrl": "Load plugin directly from URL",
+    "urlLabel": "URL of the plugin",
+    "installUntrusted": "Install untrusted plugin",
+    "sameAsDesktop": true
    }
   },
   "ru": {
@@ -185,6 +240,51 @@
        }
       }
      ]
+    },
+    "phoneMenu": {
+     "file": "phone1-menu-button.png",
+     "w": 150,
+     "h": 383,
+     "callouts": [
+      {
+       "rect": {
+        "x": 95,
+        "y": 250,
+        "w": 50,
+        "h": 50
+       }
+      }
+     ]
+    },
+    "phoneLogin": {
+     "file": "phone2-login.png",
+     "w": 290,
+     "h": 136,
+     "callouts": [
+      {
+       "rect": {
+        "x": 21.5,
+        "y": 63,
+        "w": 68.8,
+        "h": 59
+       }
+      }
+     ]
+    },
+    "phoneExtend": {
+     "file": "phone3-extend.png",
+     "w": 290,
+     "h": 124,
+     "callouts": [
+      {
+       "rect": {
+        "x": 20,
+        "y": 61.5,
+        "w": 255,
+        "h": 28.2
+       }
+      }
+     ]
     }
    },
    "ui": {
@@ -214,29 +314,39 @@
      "PLUGINS_INSTALL_UNTRUSTED": "Установить непроверенный плагин",
      "PLUGINS_UNTRUSTED": "Установка плагинов из недоверенных источников может быть опасна. Устанавливайте плагины только из проверенных источников."
     }
+   },
+   "phone": {
+    "menuButtonLabel": "",
+    "login": "Войти",
+    "extendBlock": "Расширьте возможности Windy",
+    "installWindyPlugin": "Установите Плагин Windy",
+    "loadUrl": "Загрузить плагин напрямую по URL",
+    "urlLabel": "URL плагина",
+    "installUntrusted": "Установить непроверенный плагин",
+    "sameAsDesktop": true
    }
   }
  },
  "plugin": {
   "file": "step6-plugin.png",
   "w": 460,
-  "h": 568,
+  "h": 639,
   "callouts": [
    {
     "rect": {
-     "x": 379.765625,
-     "y": 182.5,
-     "w": 68.234375,
+     "x": 371.09375,
+     "y": 211.953125,
+     "w": 63.90625,
      "h": 27
     },
     "n": "a"
    },
    {
     "rect": {
-     "x": 12,
-     "y": 530.203125,
-     "w": 436,
-     "h": 24.1875
+     "x": 25,
+     "y": 603.171875,
+     "w": 410,
+     "h": 21.65625
     },
     "n": "b"
    }

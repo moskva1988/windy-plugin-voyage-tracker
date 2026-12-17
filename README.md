@@ -171,8 +171,9 @@ scripts/coastline.mjs  generates src/core/land110m.generated.ts from Natural Ear
   `pluginConfig.ts` (hidden while it still contains the placeholder `OWNER`).
 * **How to use — illustrated guide** (About tab): a dialog centred over the whole Windy window (mounted on
   `document.body`, z-index 100000, 900 px max, 85 % of the height, scrolls inside; full screen below
-  700 px wide; ✕ / Esc / click outside close it). Contents list, eight sections with a picture and
-  numbered steps matching numbered callouts. Opens by itself the first time; "Show this guide at start"
+  700 px wide; ✕ / Esc / click outside close it). Contents list, ten sections with a picture and
+  numbered steps matching numbered callouts (the last two: "Voyage to another device (QR code)" and
+  "On a phone"). Opens by itself the first time; "Show this guide at start"
   makes it open every time. A small "Support the project" link in its footer closes it and opens the
   About tab.
 * **Time: UTC | LT** (status box, next to "Follow ship"): the clock used for every time shown **and
@@ -568,17 +569,31 @@ Earth outline, the plugin's own lines, markers and ships, a harness-drawn "storm
 imagery), drives the UI into each state with a fixed demo voyage (Singapore → Hong Kong, a noon
 report, a deviation) and a fixed clock, draws numbered callouts around the real elements, and
 captures WebP crops through the Chrome DevTools protocol (Chrome on this Mac or `$CHROME`, temporary
-profile, deleted afterwards; Node's built-in WebSocket — no puppeteer). The pictures are embedded as
+profile, deleted afterwards; Node's built-in WebSocket — no puppeteer). The page around the plugin
+reproduces what Windy gives a plugin, with values **measured on windy.com** (client v52.0.1,
+2026-12-17: computed styles of the built DEV plugin loaded into the page, desktop pane and
+`?forceDevice=mobile`): system font 14 px, pane #3c3c3c with text #ececec and padding 25 / 25 / 100 px,
+title 28 px light #fff3e1 with Windy's "<", Windy's base reset (no margins on inputs and checkboxes),
+and Windy's `.button`: dark red #9d0300, text #f8f8f8, weight 300, rounded 2 em, margin 0.5 em, padding
+0.25 em 1 em; `.size-xs` = 10 px. Windy has **no** rule for `button--variant-orange`, so those buttons
+are dark red like the others — in Windy and in the pictures. The rules are written in the script,
+Windy's stylesheet is not copied. The phone picture ("On a phone": drawer hidden and open side by side)
+uses the phone page `phoneHtml()` (shared with `npm run mobile-shots`), where Windy's own controls are
+simple look-alikes (white icons, red round menu button, grey timeline, gold time bubble; not logged in,
+so no avatar). Proof pictures against the real site: `help-preview/compare-*.png`. The pictures are embedded as
 data URLs in the bundle (`HELP_QUALITY` env, default 62): whether extra files in `dist/` are served
 next to `plugin.min.js` after publishing is not documented, so no separate asset is relied on. It then
 rebuilds and writes `help-preview/` (modal screenshots, a contact sheet; not committed).
 
 ## Install guide PDF (`npm run install-guide`)
 
-`docs/install/Voyage-Tracker-Install-EN.pdf` and `-RU.pdf`: a two-page A4 handout "How to install
+`docs/install/Voyage-Tracker-Install-EN.pdf` and `-RU.pdf`: a three-page A4 handout "How to install
 Voyage Tracker in Windy" for readers who have never installed a Windy plugin (log in → Menu →
 Install Windy Plugin → Load plugin directly from URL → paste the link → Install untrusted plugin →
-open the plugin, About → guide), sent out together with the install link.
+open the plugin, About → guide; "Good to know": kept with the account, updates, removal), sent out
+together with the install link. Page 3: **On a phone** (the red menu button at the bottom right without
+a label, Login at the top of the menu, "Extend your Windy" → "Install Windy Plugin" near the end of the
+menu, then steps 3–5 as on a computer) and a short **Voyage to your phone** block (File → Show QR).
 
 ```sh
 npm run install-guide                                   # PDFs from the stored screenshots, no link
@@ -595,7 +610,11 @@ npm run install-guide -- --capture                      # re-photograph windy.co
   factor 2, UI language via `--lang`/`--accept-lang`, a desktop-sized screen so Windy uses its desktop
   layout), loads `https://www.windy.com/plugins` once per language, clicks Menu → Install Windy Plugin
   → Load plugin directly from URL, types a fictitious placeholder into the URL field and never presses
-  the install button. It stops if the page did not render in the intended language. The last picture
+  the install button. It stops if the page did not render in the intended language. Then, per language,
+  the phone layout (375 × 812, `?forceDevice=mobile`, phone user agent, touch): the menu button, Login
+  in the menu, the "Extend your Windy" block; it also opens the gallery and the "load from URL" box
+  there and records whether their controls are the same as on a computer (`phone.sameAsDesktop` in
+  `shots.json`; true on 2026-12-17, so the guide shows only what differs). The last picture
   (plugin open on the About tab) comes from the `help-shots` harness (`dist/plugin.js`, no Windy imagery).
 - Callouts (thin outline + numbered circle) are drawn over the screenshots in the PDF, not into them;
   each page carries "Screenshots © Windy.com".
@@ -742,8 +761,8 @@ private (installed by URL), so it checks by itself.
   (`LATEST_URL` in `src/lib/update.ts`). windy.com's Content-Security-Policy is only
   `frame-ancestors`, and raw.githubusercontent.com answers with CORS `*` (fetched from the windy.com
   page, 2026-12-14: HTTP 200, response type `cors`).
-- **Check**: when the plugin opens, at most once per 24 h (last attempt, last success and the answer
-  are kept in the plugin's settings under `windy-plugin-voyage-tracker/v1`), 8 s timeout,
+- **Check**: every time the plugin opens, with no waiting period (last attempt, last success and the
+  answer are kept in the plugin's settings under `windy-plugin-voyage-tracker/v1`), 8 s timeout,
   `cache: 'no-store'`, no credentials. Offline, blocked or bad answers are silent. The answer is used
   only if `version` is `major.minor.patch` and `installUrl` is exactly
   `https://windy-plugins.com/18311901/windy-plugin-voyage-tracker/<version>/plugin.min.js`
@@ -752,7 +771,7 @@ private (installed by URL), so it checks by itself.
 - **What the user sees**: a newer version → a strip under the status box ("New version 0.2.1",
   Update, ✕; ✕ hides it for that version only). About: "Up to date · date" or "New version … Update",
   "Check now" (Checking… / Up to date / No connection / Check failed), the notes line, and the small
-  print "Checks GitHub once a day for a new version."
+  print "Checks GitHub for a new version each time it opens."
 - **Update button** (`src/windy/pluginInstall.ts`), the same steps as Windy's own gallery update:
   if Windy's `installExternalPlugin` exists and the user is logged in, the new version is loaded
   first (its `__pluginConfig` must name this plugin and the expected version; if not, nothing

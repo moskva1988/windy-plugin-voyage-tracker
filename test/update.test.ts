@@ -2,11 +2,9 @@ import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
     availableUpdate,
-    CHECK_INTERVAL_MS,
     cleanNotes,
     compareVersions,
     installUrlFor,
-    isCheckDue,
     isNewer,
     NOTES_MAX,
     parseLatest,
@@ -54,24 +52,6 @@ describe('version comparison', () => {
         expect(isNewer('nightly', '0.2.0')).toBe(false);
         expect(isNewer('0.3.0', 'dev')).toBe(false);
         expect(compareVersions('x', '0.2.0')).toBeNull();
-    });
-});
-
-describe('isCheckDue', () => {
-    const now = Date.UTC(2026, 11, 14, 12);
-    it('due when never tried or after 24 h', () => {
-        expect(isCheckDue(undefined, now)).toBe(true);
-        expect(isCheckDue(NaN, now)).toBe(true);
-        expect(isCheckDue(now - CHECK_INTERVAL_MS, now)).toBe(true);
-        expect(isCheckDue(now - CHECK_INTERVAL_MS - 1, now)).toBe(true);
-    });
-    it('not due within 24 h', () => {
-        expect(isCheckDue(now, now)).toBe(false);
-        expect(isCheckDue(now - CHECK_INTERVAL_MS + 1000, now)).toBe(false);
-        expect(isCheckDue(now + 3600_000, now)).toBe(false);
-    });
-    it('due when the clock went back by more than a day', () => {
-        expect(isCheckDue(now + CHECK_INTERVAL_MS + 1, now)).toBe(true);
     });
 });
 
