@@ -11,8 +11,9 @@ import type { Waypoint } from '../voyage';
 const NUM = String.raw`\d{1,3}(?:[.,]\d+)?`;
 const SEP = String.raw`(?:\s*[°º˚]\s*|\s*-\s*|\s+|\s*['′’]\s*|\s*["″”]\s*)`;
 // degrees [sep minutes [sep seconds]] [symbols] hemisphere  |  hemisphere degrees ...
-const SUFFIX = (h: string) => String.raw`(?<![\w.])(\d{1,5}(?:[.,]\d+)?(?:${SEP}${NUM}){0,2}\s*[°º˚'′’"″”]*\s*${h})(?![A-Za-z])`;
-const PREFIX = (h: string) => String.raw`(?<![A-Za-z])(${h}\s*\d{1,5}(?:[.,]\d+)?(?:${SEP}${NUM}){0,2}\s*[°º˚'′’"″”]*)`;
+// group 1 = the character before (instead of a look-behind, which Safari before 16.4 rejects), group 2 = the value
+const SUFFIX = (h: string) => String.raw`(^|[^\w.])(\d{1,5}(?:[.,]\d+)?(?:${SEP}${NUM}){0,2}\s*[°º˚'′’"″”]*\s*${h})(?![A-Za-z])`;
+const PREFIX = (h: string) => String.raw`(^|[^A-Za-z])(${h}\s*\d{1,5}(?:[.,]\d+)?(?:${SEP}${NUM}){0,2}\s*[°º˚'′’"″”]*)`;
 const FORMS = [
     { lat: new RegExp(SUFFIX('[NS]'), 'g'), lon: new RegExp(SUFFIX('[EW]'), 'g') },
     { lat: new RegExp(PREFIX('[NS]'), 'g'), lon: new RegExp(PREFIX('[EW]'), 'g') },
@@ -29,7 +30,7 @@ function hits(text: string, re: RegExp): Hit[] {
     re.lastIndex = 0;
     let m: RegExpExecArray | null;
     while ((m = re.exec(text))) {
-        out.push({ start: m.index, end: m.index + m[0].length, text: m[1] });
+        out.push({ start: m.index + m[1].length, end: m.index + m[0].length, text: m[2] });
     }
     return out;
 }

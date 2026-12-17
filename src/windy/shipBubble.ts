@@ -168,7 +168,14 @@ export class ShipBubble {
         }
         (el.querySelector('.vt-bub__btn') as HTMLElement).addEventListener('click', e => {
             e.preventDefault();
+            e.stopPropagation();
             onToggle();
+        });
+        // phone layout (windy/phoneLayout.ts marks the page): a tap anywhere on the bubble opens / closes it
+        this.box.addEventListener('click', () => {
+            if (document.documentElement.classList.contains('vt-phone')) {
+                onToggle();
+            }
         });
     }
 

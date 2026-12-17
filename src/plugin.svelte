@@ -3,20 +3,32 @@
 <section
     class="plugin__content vt"
     class:vt--drop={dragOver}
+    class:vt--narrow={narrow}
+    class:vt--phone={!!phone}
+    bind:this={contentEl}
     use:noShortcuts
     on:dragover|preventDefault={() => (dragOver = true)}
     on:dragleave={() => (dragOver = false)}
     on:drop|preventDefault={onDrop}
 >
-    <div
-        class="plugin__title plugin__title--chevron-back"
-        role="button"
-        tabindex="0"
-        on:click={() => bcast.emit('rqstOpen', 'menu')}
-        on:keydown={e => e.key === 'Enter' && bcast.emit('rqstOpen', 'menu')}
-    >
-        {title}
-    </div>
+    {#if phone}
+        <!-- phone drawer header (windy/phoneLayout.ts): hide keeps the route on the map, ✕ closes -->
+        <div class="vt__mbar">
+            <span class="vt__mtitle">🚢 {title}</span>
+            <button class="vt__mbtn" on:click={() => phone?.setOpen(false)} title="Hide (route stays on the map)" aria-label="Hide panel">›</button>
+            <button class="vt__mbtn" on:click={() => closePlugin(config.name)} title="Close Voyage Tracker" aria-label="Close">✕</button>
+        </div>
+    {:else}
+        <div
+            class="plugin__title plugin__title--chevron-back"
+            role="button"
+            tabindex="0"
+            on:click={() => bcast.emit('rqstOpen', 'menu')}
+            on:keydown={e => e.key === 'Enter' && bcast.emit('rqstOpen', 'menu')}
+        >
+            {title}
+        </div>
+    {/if}
 
     <!-- Status + timeline -->
     <div class="vt__status">
@@ -74,6 +86,19 @@
                 {/if}
             </span>
         </div>
+        {#if phone}
+            <div class="vt__maprow">
+                <label class="vt__follow" title="−/Now/+ buttons over the map while this panel is hidden; hold − or + for 24 h">
+                    <input type="checkbox" checked={settings.mapBar !== false} on:change={e => (settings = { ...settings, mapBar: e.currentTarget.checked })} /> Map buttons
+                </label>
+                <label class="vt__follow">
+                    step
+                    <select value={String(mapStep)} on:change={e => (settings = { ...settings, mapStepH: Number(e.currentTarget.value) })}>
+                        {#each MAP_STEPS as h}<option value={String(h)}>{h} h</option>{/each}
+                    </select>
+                </label>
+            </div>
+        {/if}
         {#if timeNote}<div class="vt__note">{timeNote}</div>{/if}
         {#if horizonNote}<div class="vt__note">{horizonNote}</div>{/if}
     </div>
@@ -278,7 +303,11 @@
                 <button class="button size-xs" on:click={exportJson}>Save voyage JSON</button>
                 <button class="button size-xs" on:click={copyJson}>Copy voyage JSON</button>
                 <button class="button size-xs" on:click={copyLink} disabled={!track}>Copy voyage link</button>
+                <button class="button size-xs" on:click={() => (qrOpen = !qrOpen)} disabled={!track}>{qrOpen ? 'Hide QR' : 'Show QR'}</button>
             </div>
+            {#if qrOpen && track}
+                <QrPanel {voyage} encode={linkFor} on:close={() => (qrOpen = false)} />
+            {/if}
             <div class="vt__row">
                 <button class="button size-xs" on:click={() => exportRoute('rtz')} disabled={voyage.waypoints.length < 2}>Save route as RTZ</button>
                 <button class="button size-xs" on:click={() => exportRoute('gpx')} disabled={voyage.waypoints.length < 2}>Save route as GPX</button>
@@ -294,7 +323,8 @@
     {:else if tab === 'about'}
         <div class="vt__section">
             <div class="vt__abouthead">{title}</div>
-            <div class="vt__hint">Version {config.version}{BUILD_DATE ? ` · built ${BUILD_DATE}` : ''}</div>
+            <div class="vt__hint">Version {config.version}{#if CHANNEL_TAG}<span class="vt__chan">{CHANNEL_TAG}</span>{/if}{BUILD_DATE ? ` · built ${BUILD_DATE}` : ''}</div>
+            {#if IS_RELEASE}
             <div class="vt__updrow">
                 {#if newer}
                     <b title={newer.notes ?? ''}>New version {newer.version}</b>
@@ -304,6 +334,7 @@
                 {/if}
                 <button class="vt__linkbtn" on:click={() => runCheck(true)} disabled={checking}>{checkLabel || 'Check now'}</button>
             </div>
+            {/if}
             {#if newer?.notes}<div class="vt__hint">{newer.notes}</div>{/if}
             <div class="vt__hint">Free and open source (MIT)</div>
         </div>
@@ -333,11 +364,12 @@
                         <rect width={SUPPORT_QR_SIZE} height={SUPPORT_QR_SIZE} rx="2" fill="#fff" />
                         <path d={SUPPORT_QR_PATH} fill="#000" />
                     </svg>
-                    <div class="vt__hint">Scan with your phone (Telegram)</div>
+                    <div class="vt__hint">Scan with your phone</div>
                 {/if}
                 {#if SUPPORT_LINK_URL}
-                    <a class="vt__link" href={SUPPORT_LINK_URL} target="_blank" rel="noopener noreferrer">{SUPPORT_LINK_URL.replace(/^https?:\/\//, '').replace(/\/$/, '')}</a>
+                    <a class="vt__link" href={SUPPORT_LINK_URL} target="_blank" rel="noopener noreferrer">{SUPPORT_LINK_URL.replace(/^https?:\/\//, '').replace(/[?#].*$/, '').replace(/\/$/, '')}</a>
                 {/if}
+                {#if SUPPORT_ON}<div class="vt__hint vt__supstate">Support prompt: {supportLine}</div>{/if}
             </div>
         {/if}
         {#if NEWS_URL}
@@ -349,7 +381,7 @@
             Not for navigation — always use official charts and publications.<br />
             Forecast data © Windy.com and the model providers.<br />
             Distances on WGS84: RL = rhumb line, GC = great circle (geodesic). Times in UTC or the ship's clock selected above (stored in UTC).<br />
-            Checks GitHub once a day for a new version.
+            {#if IS_RELEASE}Checks GitHub once a day for a new version.{/if}
             {#if config.repository && !config.repository.includes('OWNER')}
                 <br /><a class="vt__link" href={config.repository} target="_blank" rel="noopener noreferrer">{config.repository.replace(/^https?:\/\//, '')}</a>
             {/if}
@@ -359,11 +391,13 @@
 
 <script lang="ts">
     import bcast from '@windy/broadcast';
-    import { onDestroy, onMount } from 'svelte';
+    import { onDestroy, onMount, tick } from 'svelte';
 
     import DeviationPanel from './components/DeviationPanel.svelte';
     import HelpModal from './components/HelpModal.svelte';
     import ImportPreview from './components/ImportPreview.svelte';
+    import QrPanel from './components/QrPanel.svelte';
+    import SupportCard from './components/SupportCard.svelte';
     import UpdateStrip from './components/UpdateStrip.svelte';
     import WaypointList from './components/WaypointList.svelte';
     import WeatherPanel from './components/WeatherPanel.svelte';
@@ -372,7 +406,7 @@
     import { formatLatLon, parseLatLon } from './core/coords';
     import { isValidOffset, LT_OFFSETS, offsetLabel, offsetOptionLabel } from './core/time';
     import type { UtcOffset } from './core/time';
-    import { decodeVoyageToken, encodeVoyageToken, DEEP_LINK_BASE, MAX_LINK_LENGTH } from './core/deeplink';
+    import { decodeVoyageToken, encodeVoyageToken, encodeVoyageTokenPlain, MAX_LINK_LENGTH } from './core/deeplink';
     import { applyDeviation, compareResolved, deviationExportVoyage, discardDeviation, reanchorDeviation, resolveDeviation } from './core/deviation';
     import type { DeviationComparison, ResolvedDeviation } from './core/deviation';
     import { buildDeviationReport } from './core/report';
@@ -400,19 +434,36 @@
         parseUtc,
         timeInput,
     } from './lib/format';
-    import { copyText, downloadText, loadState, noShortcuts, patchStoredUpdate, saveState } from './lib/storage';
+    import { copyText, downloadText, loadState, MAP_STEPS, noShortcuts, patchStoredUpdate, saveState } from './lib/storage';
     import { availableUpdate, isCheckDue, isNewer, showStrip } from './core/update';
     import type { UpdateState } from './core/update';
+    import {
+        accumulateNm,
+        CARD_SECONDS,
+        isVoyageCompleted,
+        markAnswer,
+        markDeferred,
+        markShown,
+        OPEN_DELAY_MS,
+        promptReason,
+        reportedRunNm,
+        supportStatus,
+        voyageKey,
+    } from './core/support';
+    import type { SupportAnswer, SupportState } from './core/support';
     import { fetchLatest } from './lib/update';
     import { openWindyPlugins, startUpdate } from './windy/pluginInstall';
     import { NEWS_URL, SUPPORT_LABEL, SUPPORT_LINK_URL, SUPPORT_QR_URL } from './lib/support';
     import { BUILD_DATE } from './lib/build';
+    import { CHANNEL_TAG, IS_RELEASE, LINK_BASE, STORAGE_KEY } from './lib/channel';
     import { SUPPORT_QR_PATH, SUPPORT_QR_SIZE } from './lib/supportQr.generated';
     import type { Settings } from './lib/storage';
     import { cancelWeather, weather } from './lib/weatherStore';
     import { get } from 'svelte/store';
     import { captureMapClicks, stopCapture } from './windy/mapClick';
     import { VoyageLayers } from './windy/mapLayers';
+    import { attachPhoneLayout, closePlugin } from './windy/phoneLayout';
+    import type { PhoneLayout } from './windy/phoneLayout';
     import { ShipInfo } from './windy/shipInfo';
     import { countRequests, loadReportForecast } from './windy/fieldFetch';
     import { forecastHorizonSeen } from './windy/weatherFetch';
@@ -443,6 +494,9 @@
     let timeNote = '';
     let horizonNote = '';
     let linkInfo = '';
+    let qrOpen = false;
+    /** Voyage link of this build (QR code) */
+    const linkFor = async (v: Voyage) => LINK_BASE + (await encodeVoyageToken(v, true));
     let pasteFallback = false;
     let pasteText = '';
     let pending: { outcome: ImportOutcome; source: string; mode: 'replace' | 'append' } | null = null;
@@ -459,6 +513,12 @@
     let linkNote = '';
 
     let ts = Date.now();
+    // phone drawer (windy/phoneLayout.ts) and the narrow layout (pane narrower than NARROW_PX)
+    const NARROW_PX = 420;
+    let contentEl: HTMLElement;
+    let phone: PhoneLayout | null = null;
+    let narrow = false;
+    let narrowObs: ResizeObserver | undefined;
     let layers: VoyageLayers | undefined;
     let shipInfo: ShipInfo | undefined;
     const unsubscribers: Array<() => void> = [];
@@ -503,6 +563,8 @@
         });
     }
     $: tz = isValidOffset(voyage.utcOffsetMinutes) ? voyage.utcOffsetMinutes : null;
+    $: mapStep = settings.mapStepH ?? 3;
+    $: phone?.setTimeBar(mapStep, settings.mapBar !== false);
     $: tzl = offsetLabel(tz);
     $: horizonNote = computeHorizonNote(track, product, tz);
     $: scheduleSave(voyage, settings);
@@ -518,7 +580,7 @@
     /** Saved and closing for the in-app update: onDestroy must not overwrite the stored update state */
     let closingForUpdate = false;
     $: upd = settings.update ?? {};
-    $: newer = availableUpdate(upd, config.version);
+    $: newer = IS_RELEASE ? availableUpdate(upd, config.version) : null;
     $: stripVisible = !!newer && (updPhase !== 'offer' || showStrip(upd, config.version));
 
     function setUpd(patch: Partial<UpdateState>) {
@@ -597,6 +659,89 @@
                 void showManual(false);
             }
         }
+    }
+
+    // ---------- "support the author" card (core/support.ts) ----------
+    const openedAt = Date.now();
+    /** The support card: release builds only (dev / beta builds never ask) */
+    const SUPPORT_ON = IS_RELEASE && !!SUPPORT_LINK_URL;
+    let supportCard: SupportCard | undefined;
+    /** The state just before the card was shown (restored if the card is deferred) */
+    let supportBefore: SupportState = {};
+    $: supportKey = voyageKey(voyage);
+    // another voyage (import, new voyage, other ETD or end points): a new baseline, no credit for its old reports
+    $: if (supportKey && supportKey !== settings.support?.seen?.key) {
+        setSupport(accumulateNm(settings.support ?? {}, supportKey, track?.lastReport?.time, reportedRunNm(track)));
+    }
+    /** Something else needs the screen: the card goes away without counting as shown. */
+    $: if (supportCard && (pending || addMode || stripVisible || updPhase === 'updating')) {
+        deferSupport();
+    }
+    // About tab, small print: the prompt's state (recomputed when the tab is shown)
+    $: supportLine =
+        tab === 'about'
+            ? supportCard
+                ? `shown ${dateInput(settings.support?.promptedAt ?? Date.now())}`
+                : supportStatus(settings.support ?? {}, Date.now(), supportKey, isVoyageCompleted(track, Date.now()), ms => dateInput(ms))
+            : '';
+    let wxSeen = get(weather).loadedAt;
+    $: if ($weather.loadedAt && $weather.loadedAt !== wxSeen) {
+        wxSeen = $weather.loadedAt;
+        void afterUseful();
+    }
+
+    function setSupport(s: SupportState) {
+        settings = { ...settings, support: s };
+        // also when called from a reactive statement (the save statement above has already run in that pass)
+        scheduleSave(voyage, settings);
+    }
+
+    /**
+     * Called after a meaningful action that completed: counts the reported run and, when due,
+     * shows the card — never in the first seconds after opening, never over the guide, the import preview,
+     * "Add points on map" or an update (then the next action tries again).
+     */
+    async function afterUseful() {
+        await tick();
+        if (destroyed || !SUPPORT_ON) {
+            return;
+        }
+        const now = Date.now();
+        const key = voyageKey(voyage);
+        let s = accumulateNm(settings.support ?? {}, key, track?.lastReport?.time, reportedRunNm(track));
+        const completed = isVoyageCompleted(track, now);
+        const busy = !!help || !!pending || addMode || stripVisible || updPhase === 'updating';
+        if (!supportCard && !busy && now - openedAt >= OPEN_DELAY_MS && promptReason(s, now, key, completed)) {
+            const card = new SupportCard({ target: document.body, props: { url: SUPPORT_LINK_URL, seconds: CARD_SECONDS } });
+            if (card.isShown()) {
+                // counted only once it is really on screen
+                supportBefore = s;
+                s = markShown(s, now, key, completed);
+                supportCard = card;
+                card.$on('answer', (e: CustomEvent<SupportAnswer>) => answerSupport(e.detail));
+            } else {
+                card.$destroy();
+            }
+        }
+        setSupport(s);
+    }
+
+    function closeSupportCard() {
+        supportCard?.$destroy();
+        supportCard = undefined;
+    }
+
+    function answerSupport(a: SupportAnswer) {
+        closeSupportCard();
+        setSupport(markAnswer(settings.support ?? {}, a, Date.now()));
+    }
+
+    function deferSupport() {
+        if (!supportCard) {
+            return;
+        }
+        closeSupportCard();
+        setSupport(markDeferred(settings.support ?? {}, supportBefore));
     }
 
     function computeTrack(v: Voyage, p: string[]): Track | null {
@@ -793,6 +938,7 @@
         repPos = '';
         repSpeed = null;
         flash('ok', 'Report added.');
+        void afterUseful();
     }
 
     function prefillFromShip() {
@@ -828,6 +974,7 @@
         if (help) {
             return;
         }
+        deferSupport();
         help = new HelpModal({ target: document.body, props: { showAtStart: !!settings.helpAtStart } });
         help.$on('close', closeHelp);
         help.$on('support', () => {
@@ -916,6 +1063,7 @@
         voyage = r.voyage;
         selectedPoint = -1;
         flash('ok', 'The deviation is now the plan. "Undo apply" (Deviation tab) restores the previous plan.', 10000);
+        void afterUseful();
     }
 
     function undoApply() {
@@ -953,6 +1101,7 @@
         } else {
             downloadText(`${base}.voyage.json`, JSON.stringify(toExchange(ev), null, 2));
         }
+        void afterUseful();
     }
 
     // ---------- forecast for the report (one button) ----------
@@ -1073,11 +1222,13 @@
         if (!w || w.closed) {
             downloadText(`${fileBase()}_deviation_report.html`, html, 'text/html');
             flash('ok', 'The browser blocked the new window (or it was closed) — the report was saved as an HTML file. Open it and print to PDF.', 12000);
+            void afterUseful();
             return;
         }
         w.document.open();
         w.document.write(html);
         w.document.close();
+        void afterUseful();
         setTimeout(() => {
             try {
                 w.focus();
@@ -1101,6 +1252,8 @@
         layers?.fit(v);
         flash('ok', `Voyage loaded from ${source}: ${v.waypoints.length} waypoints, ${v.reports.length} reports.`);
         tab = 'route';
+        // phone: show the voyage on the map (the drawer slides away; the 🚢 tab brings it back)
+        phone?.setOpen(false);
         return true;
     }
 
@@ -1180,6 +1333,7 @@
         }
         flash('ok', `${d.waypoints.length} waypoints ${mode === 'append' ? 'appended' : 'imported'} from ${source} (${outcome.format}).`);
         tab = 'route';
+        phone?.setOpen(false);
     }
 
     async function pasteVoyage() {
@@ -1228,6 +1382,7 @@
 
     function exportJson() {
         downloadText(`${fileBase()}.voyage.json`, JSON.stringify(toExchange(voyage), null, 2));
+        void afterUseful();
     }
 
     async function copyJson() {
@@ -1241,23 +1396,27 @@
         } else {
             downloadText(`${fileBase()}.gpx`, toGpx(voyage), 'application/gpx+xml');
         }
+        void afterUseful();
     }
 
     async function copyCsv() {
         const ok = await copyText(toCsv(voyage, track ? track.waypoints.map((w, i) => (i === 0 ? w.etd : w.eta)) : undefined, tz));
         flash(ok ? 'ok' : 'err', ok ? 'Route copied as CSV.' : 'Copy failed.');
+        if (ok) {
+            void afterUseful();
+        }
     }
 
     async function copyLink() {
         let token = await encodeVoyageToken(voyage, true);
         linkNote = '';
-        if (voyage.deviation && DEEP_LINK_BASE.length + token.length > MAX_LINK_LENGTH) {
+        if (voyage.deviation && LINK_BASE.length + token.length > MAX_LINK_LENGTH) {
             token = await encodeVoyageToken(discardDeviation(voyage), true);
             linkNote = 'The deviation made the link too long and was left out — share the voyage JSON to include it.';
         }
-        const url = DEEP_LINK_BASE + token;
+        const url = LINK_BASE + token;
         const ok = await copyText(url);
-        linkInfo = `${linkNote ? `${linkNote} ` : ''}${ok ? 'Copied' : 'Copy failed'}: ${url.length} characters.${url.length > 7500 ? ' Too long: windy.com rejects request paths over about 8,100 characters (HTTP 414) — use the JSON file instead.' : ''} The link opens the plugin only where it is installed (deep linking is not verified yet).`;
+        linkInfo = `${linkNote ? `${linkNote} ` : ''}${ok ? 'Copied' : 'Copy failed'}: ${url.length} characters.${url.length > 7500 ? ' Too long: windy.com rejects request paths over about 8,100 characters (HTTP 414) — use the JSON file instead.' : ''} Opens the voyage in this plugin where it is installed.`;
     }
 
     function newVoyage() {
@@ -1273,8 +1432,14 @@
         tab = 'route';
     }
 
+    /**
+     * A voyage link opened in the address bar (windy.com/plugin/<router path>/<token>): offered as an
+     * import — asks before replacing a voyage, as every import. Opening the same link again (a reload
+     * keeps it in the address bar) asks nothing when that voyage is already loaded, and once declined
+     * or loaded it is not offered again by reloads (File → Paste voyage loads it again).
+     */
     async function handleLinkToken(token: string) {
-        if (!token || token === settings.lastLinkToken) {
+        if (!token) {
             return;
         }
         const r = await decodeVoyageToken(token);
@@ -1282,9 +1447,15 @@
             flash('err', `Voyage link: ${r.errors.join(' ')}`, 12000);
             return;
         }
-        if (replaceVoyage(r.voyage, 'the link')) {
-            settings = { ...settings, lastLinkToken: token };
+        if (destroyed || encodeVoyageTokenPlain(r.voyage) === encodeVoyageTokenPlain(voyage)) {
+            return;
         }
+        if (token === settings.lastLinkToken) {
+            flash('ok', 'Voyage link already used · File → Paste voyage to load it again', 10000);
+            return;
+        }
+        settings = { ...settings, lastLinkToken: token };
+        replaceVoyage(r.voyage, 'the link');
     }
 
     /** Called by Windy when the plugin opens; `params.v` is the voyage token from the router path, if any. */
@@ -1296,6 +1467,14 @@
     };
 
     onMount(() => {
+        phone = attachPhoneLayout(contentEl, `${STORAGE_KEY}:drawer`, voyage.waypoints.length < 2, {
+            step: (sign, hours) => goTo(ts + sign * hours * HOUR),
+            now: () => goTo(Date.now()),
+        });
+        if (typeof ResizeObserver === 'function') {
+            narrowObs = new ResizeObserver(() => (narrow = contentEl.clientWidth > 0 && contentEl.clientWidth < NARROW_PX));
+            narrowObs.observe(contentEl);
+        }
         layers = new VoyageLayers();
         layers.setHandlers({ onDragPoint, onClickPoint: i => (selectedPoint = selectedPoint === i ? -1 : i) });
         shipInfo = new ShipInfo(layers);
@@ -1310,13 +1489,16 @@
             openHelp();
         }
         afterAppUpdate();
-        void runCheck(false);
+        if (IS_RELEASE) {
+            void runCheck(false);
+        }
     });
 
     onDestroy(() => {
         destroyed = true;
         clearTimeout(checkTimer);
         closeHelp();
+        closeSupportCard();
         stopCapture();
         cancelWeather();
         unsubscribers.forEach(u => u());
@@ -1329,6 +1511,9 @@
         shipInfo = undefined;
         layers?.destroy();
         layers = undefined;
+        narrowObs?.disconnect();
+        phone?.destroy();
+        phone = null;
     });
 </script>
 
@@ -1544,6 +1729,16 @@
         outline: 2px dashed #ffb02e;
         outline-offset: -4px;
     }
+    .vt__maprow {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px 12px;
+        margin-top: 4px;
+        select {
+            margin-left: 4px;
+        }
+    }
     .vt__tzrow {
         display: flex;
         flex-wrap: wrap;
@@ -1585,6 +1780,11 @@
     .vt__qr {
         display: block;
         margin-top: 4px;
+    }
+    .vt__supstate {
+        margin-top: 4px;
+        font-size: 11px;
+        opacity: 0.7;
     }
     .vt__link {
         color: #ffb02e;
@@ -1670,5 +1870,116 @@
     }
     .nowrap {
         white-space: nowrap;
+    }
+
+    .vt__chan {
+        margin-left: 6px;
+        padding: 0 5px;
+        border-radius: 3px;
+        background: #ff4fd8;
+        color: #000;
+        font-weight: bold;
+        font-size: 10px;
+        letter-spacing: 0.5px;
+    }
+
+    /* ---------- phone drawer header (windy/phoneLayout.ts) ---------- */
+    .vt__mbar {
+        position: sticky;
+        top: 0;
+        z-index: 5;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        margin: 0 -10px 8px;
+        padding: 6px 6px 6px 12px;
+        background: #2f2f2f;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+    }
+    .vt__mtitle {
+        flex: 1 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 15px;
+        font-weight: bold;
+    }
+    .vt__mbtn {
+        flex: 0 0 auto;
+        width: 44px;
+        height: 40px;
+        border: 0;
+        border-radius: 6px;
+        background: rgba(255, 255, 255, 0.12);
+        color: inherit;
+        font-size: 20px;
+        cursor: pointer;
+    }
+
+    /* ---------- narrow pane (phone drawer, phone bottom sheet): < 420 px ---------- */
+    .vt--narrow {
+        .vt__grid {
+            grid-template-columns: 1fr;
+            .wide {
+                grid-column: auto;
+            }
+        }
+        .vt__tabs {
+            flex-wrap: wrap;
+        }
+        .vt__tab {
+            flex: 1 1 30%;
+            padding: 6px 4px;
+        }
+        .vt__table {
+            td.nowrap {
+                white-space: normal;
+            }
+        }
+        .vt__statusline {
+            flex-wrap: wrap;
+            gap: 2px 6px;
+        }
+    }
+
+    /* ---------- phone: touch targets ≥ 40 px, 16 px fields (no zoom on focus in iOS Safari) ---------- */
+    .vt--phone {
+        :global(button),
+        :global(.button),
+        :global(select) {
+            min-height: 40px;
+        }
+        :global(.button) {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+        :global(input:not([type='checkbox']):not([type='radio']):not([type='file'])),
+        :global(select),
+        :global(textarea) {
+            font-size: 16px !important;
+            min-height: 40px;
+        }
+        :global(input[type='checkbox']),
+        :global(input[type='radio']) {
+            width: 22px;
+            height: 22px;
+        }
+        .vt__b {
+            min-width: 40px;
+            font-size: 13px;
+        }
+        .vt__tab {
+            min-height: 40px;
+            font-size: 14px;
+        }
+        .vt__follow {
+            min-height: 40px;
+            font-size: 13px;
+        }
+        .vt__timeline {
+            gap: 5px;
+        }
     }
 </style>

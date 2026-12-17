@@ -410,6 +410,7 @@ export async function decodeVoyageToken(token: string): Promise<ValidationResult
     }
 }
 
-export async function buildVoyageLink(v: Voyage, compress = true): Promise<string> {
-    return DEEP_LINK_BASE + (await encodeVoyageToken(v, compress));
+/** `base`: the link base of the build (dev and beta builds have their own router path). */
+export async function buildVoyageLink(v: Voyage, compress = true, base = DEEP_LINK_BASE): Promise<string> {
+    return base + (await encodeVoyageToken(v, compress));
 }

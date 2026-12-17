@@ -166,7 +166,8 @@ async function importSheets(bytes: Uint8Array, entries: ReturnType<typeof listZi
 
 function extractToken(text: string): string | null {
     const t = text.trim();
-    const m = /\/plugin\/voyage-tracker\/([12][A-Za-z0-9_-]+)/.exec(t);
+    // release, dev and beta builds (windy.com/plugin/voyage-tracker[-dev|-beta]/<token>)
+    const m = /\/plugin\/voyage-tracker(?:-dev|-beta)?\/([12][A-Za-z0-9_-]+)/.exec(t);
     if (m) {
         return m[1];
     }

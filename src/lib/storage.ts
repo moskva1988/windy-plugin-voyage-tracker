@@ -4,8 +4,13 @@ import type { ExchangeV1 } from '../core/exchange';
 import type { Voyage } from '../core/voyage';
 import { sanitizeUpdateState } from '../core/update';
 import type { UpdateState } from '../core/update';
+import { sanitizeSupportState } from '../core/support';
+import type { SupportState } from '../core/support';
 
-export const STORAGE_KEY = 'windy-plugin-voyage-tracker/v1';
+import { STORAGE_KEY } from './channel';
+
+/** localStorage key (per build channel, see lib/channel.ts) */
+export { STORAGE_KEY };
 
 export interface Settings {
     weatherStepHours: 3 | 6 | 12 | 24;
@@ -24,9 +29,18 @@ export interface Settings {
     shipInfo?: boolean;
     /** Ship info bubble expanded (shared by P and D) */
     shipInfoOpen?: boolean;
+    /** Phone: step of the time buttons over the map, hours (MAP_STEPS, default 3) */
+    mapStepH?: number;
+    /** Phone: time buttons over the map while the drawer is hidden (default on) */
+    mapBar?: boolean;
     /** "New version available" check (see core/update.ts) */
     update?: UpdateState;
+    /** "Support the author" prompt (see core/support.ts) */
+    support?: SupportState;
 }
+
+/** Phone: steps offered for the time buttons over the map, hours */
+export const MAP_STEPS = [1, 3, 6, 12, 24];
 
 export const defaultSettings: Settings = { weatherStepHours: 6, followShip: false };
 
@@ -54,7 +68,11 @@ export function loadState(): { voyage: Voyage | null; settings: Settings } {
         if (![3, 6, 12, 24].includes(settings.weatherStepHours)) {
             settings.weatherStepHours = 6;
         }
+        if (settings.mapStepH !== undefined && !MAP_STEPS.includes(settings.mapStepH)) {
+            settings.mapStepH = undefined;
+        }
         settings.update = sanitizeUpdateState(settings.update);
+        settings.support = sanitizeSupportState(settings.support);
         return { voyage, settings };
     } catch {
         return { voyage: null, settings: { ...defaultSettings } };

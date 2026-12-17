@@ -80,7 +80,7 @@ function words(lang, ui, enUi) {
                 `To remove it: ${q(ui.menu)} → ${q(ui.installWindyPlugin)}; if Voyage Tracker is listed there, click it and choose ${q(ui.lang.PLUGINS_UNINSTALL)}.`,
                 '<span class="nav">Not for navigation</span> — always use official charts and publications.',
             ],
-            support: url => `Voyage Tracker is free. Support the project: <a href="${esc(url)}">${esc(url.replace(/^https?:\/\//, ''))}</a>`,
+            support: url => `Voyage Tracker is free. Support the project: <a href="${esc(url)}">${esc(url.replace(/^https?:\/\//, '').replace(/[?#].*$/, '').replace(/\/$/, ''))}</a>`,
             credit: 'Screenshots © Windy.com',
             pageOf: (a, b) => `Voyage Tracker — install guide · page ${a} of ${b}`,
         };
@@ -119,7 +119,7 @@ function words(lang, ui, enUi) {
             `Как удалить: ${q(ui.menu)} → ${q(ui.installWindyPlugin, true)}; если Voyage Tracker есть в этом списке, нажмите на него и выберите ${q(ui.lang.PLUGINS_UNINSTALL, false, enUi.lang.PLUGINS_UNINSTALL)}.`,
             '<span class="nav">Не для навигации</span> — всегда пользуйтесь официальными картами и пособиями.',
         ],
-        support: url => `Voyage Tracker бесплатен. Поддержать проект: <a href="${esc(url)}">${esc(url.replace(/^https?:\/\//, ''))}</a>`,
+        support: url => `Voyage Tracker бесплатен. Поддержать проект: <a href="${esc(url)}">${esc(url.replace(/^https?:\/\//, '').replace(/[?#].*$/, '').replace(/\/$/, ''))}</a>`,
         credit: 'Снимки экрана © Windy.com',
         pageOf: (a, b) => `Voyage Tracker — установка · стр. ${a} из ${b}`,
     };

@@ -83,7 +83,8 @@ export function normaliseHemispheres(s: string): string {
     return s
         .replace(/([сюСЮ])\.?\s*[шШ]\.?/g, (_, h: string) => ` ${CYR_HEMI[h.toLowerCase()]} `)
         .replace(/([взВЗ])\.?\s*[дД]\.?/g, (_, h: string) => ` ${CYR_HEMI[h.toLowerCase()]} `)
-        .replace(/(?<=^|[\s\d°º'’′"”″])([СсЮюВвЗз])\.?(?=$|[\s\d,;])/g, (_, h: string) => ` ${CYR_HEMI[h.toLowerCase()]} `);
+        // (no look-behind: Safari before 16.4 rejects it, and a regex literal would stop the whole bundle loading)
+        .replace(/(^|[\s\d°º'’′"”″])([СсЮюВвЗз])\.?(?=$|[\s\d,;])/g, (_, pre: string, h: string) => `${pre} ${CYR_HEMI[h.toLowerCase()]} `);
 }
 
 /** Parses a coordinate pair. */

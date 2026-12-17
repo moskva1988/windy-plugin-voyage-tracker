@@ -176,7 +176,8 @@ const flags = location.hash.slice(1).split(',');
 
 // ---------- schematic map (Mercator, 100°E–120°E) ----------
 let LON0 = 100, LON1 = 120;
-const MAP_W = 820;
+// the phone harness (scripts/mobile-shots.mjs) sets window.__MAP_W to the page width
+const MAP_W = window.__MAP_W || 820;
 const merc = lat => Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360));
 let K = MAP_W / ((LON1 - LON0) * Math.PI / 180);
 let YTOP = merc(25);
@@ -199,7 +200,7 @@ function drawBase() {
   }
   const g = svgEl('g', { stroke: '#7fa9bf', 'stroke-width': 0.8, fill: 'none' }, svg);
   for (let lon = 90; lon <= 130; lon += 5) { const x = proj(0, lon)[0]; svgEl('path', { d: 'M' + x + ' 0V3000' }, g); }
-  for (let lat = -10; lat <= 35; lat += 5) { const y = proj(lat, 100)[1]; svgEl('path', { d: 'M0 ' + y + 'H820' }, g); }
+  for (let lat = -10; lat <= 35; lat += 5) { const y = proj(lat, 100)[1]; svgEl('path', { d: 'M0 ' + y + 'H' + MAP_W }, g); }
   // storm area (harness drawing, not plugin UI)
   const c = [13.8, 113.0], rNm = 150, ring = [];
   for (let a = 0; a <= 360; a += 10) { const lat = c[0] + rNm / 60 * Math.cos(a * Math.PI / 180); const lon = c[1] + rNm / 60 * Math.sin(a * Math.PI / 180) / Math.cos(c[0] * Math.PI / 180); ring.push(proj(lat, lon)); }
@@ -262,8 +263,10 @@ window.W = {
       return { data: { data: { ts, wind, windGust: wind.map(x => x * 1.35), windDir: ts.map(() => 40 + d * 8), waves, wavesDir: ts.map(() => 60), wavesPeriod: ts.map(() => 9),
         swell1: ts.map(() => 1.6), swell1Dir: ts.map(() => 210), swell1Period: ts.map(() => 11), precipAmount: ts.map((_, i) => (flags.includes('violent') ? 80 : 1) * Math.max(0, ({ gfs: 6, icon: 3 }[model] ?? 9) - d * 2.5 - (i % 3) * 0.8)), icon: ts.map(() => d < 1.5 ? 21 : 3) } } }; } },
   map: { map: { on(ev, f) { if (ev === 'moveend') MOVE.push(f); }, off() {}, getCenter: () => ({ lat: 12, lng: (LON0 + LON1) / 2 }), panTo() {}, fitBounds() {}, getBounds: () => new LatLngBounds([1]),
-    latLngToContainerPoint: ll => { const [x, y] = proj(ll[0], ll[1]); return { x, y }; }, getSize: () => ({ x: MAP_W, y: ${WIN_H} }) } },
+    latLngToContainerPoint: ll => { const [x, y] = proj(ll[0], ll[1]); return { x, y }; }, getSize: () => ({ x: MAP_W, y: window.__MAP_H || ${WIN_H} }) } },
   singleclick: { singleclick: { on() {}, off() {} }, register() {}, release() {} },
+  // Windy's device flags; the phone harness sets __PHONE (the plugin then uses its phone drawer)
+  rootScope: { isMobile: !!window.__PHONE, isTablet: false, isDesktop: !window.__PHONE },
 };
 
 // ---------- version file (no network): the published version, or a newer one with #update ----------
@@ -287,6 +290,14 @@ const voyage = { format: 'voyage-tracker', version: 1, name: 'Singapore – Hong
   reports: [ { time: '2027-08-13T12:00:00Z', lat: 6.90, lon: 107.80, speedKn: 13.5 } ],
   deviation: { departure: { time: '2027-08-14T06:00:00Z' }, defaultSpeedKn: 14, points: [ { lat: 11.6, lon: 109.5 }, { lat: 15.6, lon: 110.6, stayHours: 6 } ] } };
 if (flags.includes('nodev')) delete voyage.deviation;
+if (flags.includes('huge') || flags.includes('forty')) {
+  // an ECDIS-style dense route: 400 points (or 40) with sub-cable-length jitter, for the QR code
+  const n = flags.includes('huge') ? 400 : 40, w = voyage.waypoints, out = [];
+  const per = Math.ceil((n - w.length) / (w.length - 1));
+  for (let i = 0; i < w.length - 1 && out.length < n; i++) { out.push(w[i]); for (let k = 1; k <= per && out.length < n - (w.length - 1 - i); k++) { const t = k / (per + 1); out.push({ lat: +(w[i].lat + (w[i + 1].lat - w[i].lat) * t + 0.08 * Math.sin(t * 6) + ((i * 31 + k * 7) % 5) * 0.0002).toFixed(5), lon: +(w[i].lon + (w[i + 1].lon - w[i].lon) * t).toFixed(5) }); } }
+  out.push(w[w.length - 1]);
+  voyage.waypoints = out; delete voyage.deviation;
+}
 if (flags.includes('many')) {
   // a dense route (as from an ECDIS): 9 points per leg
   const w = voyage.waypoints, out = [];
@@ -296,7 +307,9 @@ if (flags.includes('many')) {
   delete voyage.deviation; voyage.reports = [];
 }
 localStorage.clear();
-localStorage.setItem('windy-plugin-voyage-tracker/v1', JSON.stringify({ voyage, settings: { weatherStepHours: 6, followShip: false, helpSeen: !flags.includes('help'), shipInfoOpen: flags.includes('open') } }));
+// #empty: no stored voyage (first start); the guide stays closed
+if (flags.includes('empty')) localStorage.setItem('windy-plugin-voyage-tracker/v1', JSON.stringify({ settings: { weatherStepHours: 6, followShip: false, helpSeen: true } }));
+else localStorage.setItem('windy-plugin-voyage-tracker/v1', JSON.stringify({ voyage, settings: { weatherStepHours: 6, followShip: false, helpSeen: !flags.includes('help'), shipInfoOpen: flags.includes('open') } }));
 addEventListener('DOMContentLoaded', () => document.body.classList.add('zoom6'));
 
 // ---------- helpers for the shots ----------

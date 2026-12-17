@@ -565,7 +565,7 @@
     }
     .dv__grid {
         display: grid;
-        grid-template-columns: 1fr 1fr;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
         gap: 6px 8px;
         margin: 6px 0;
         label {
@@ -573,10 +573,16 @@
             flex-direction: column;
             font-size: 11px;
             gap: 2px;
+            min-width: 0;
+        }
+        input,
+        select {
+            width: 100%;
+            min-width: 0;
         }
     }
     .dv__grid--3 {
-        grid-template-columns: 1fr 1fr 1fr;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr);
     }
     .dv__radio,
     .dv__check {

@@ -41,6 +41,7 @@ export const GUIDE: GuideSection[] = [
             'Jump to ETD, Now or ETA, or step back and forward by 3, 6 or 24 hours.',
             'Follow ship keeps the map centred on the vessel.',
             'Ship info: the Windy layer on show at the ship; the arrow ⌄ opens wind, waves, swell and rain there.',
+            'On a phone: the panel slides in from the right edge (🚢 tab) and hides again to show the ship; then −3h / Now / +3h on the map step the time (hold − or + for 24 h).',
         ],
         note: 'Bubble arrows point where the wind blows and the waves go; the degrees are where they come from (current: where it sets). Rain %: share of forecast models and neighbouring hours that show rain at this position — not an official probability.',
     },
@@ -90,6 +91,7 @@ export const GUIDE: GuideSection[] = [
         lines: [
             'Save voyage JSON keeps everything: route, ETD, speeds, reports and the deviation.',
             'Copy voyage link to send the voyage by e-mail (it opens where the plugin is installed).',
+            'Show QR: the same link as a QR code — scan it with the phone camera to open the voyage on the phone (plugin installed there).',
             'To reload: Open file… with the saved file, or Paste voyage.',
         ],
         note: 'The voyage also stays in this browser between sessions. Version, licence and “Support the project”: the About tab, which also opens this guide.',

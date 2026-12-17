@@ -11,3 +11,6 @@ export * from './import';
 export * from './time';
 export * from './shipInfo';
 export * from './update';
+export * from './support';
+export * from './thin';
+export * from './qrlink';

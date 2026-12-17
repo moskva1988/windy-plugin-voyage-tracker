@@ -11,6 +11,10 @@ import { less } from 'svelte-preprocess-less';
 import sveltePreprocess from 'svelte-preprocess';
 
 import { transformCodeToESMPlugin, keyPEM, certificatePEM } from '@windycom/plugin-devtools';
+import { readFileSync, writeFileSync } from 'node:fs';
+import MagicString from 'magic-string';
+
+import { channelConfig, channelFromEnv, readConfigSource, rewriteConfigSource } from './scripts/channels.mjs';
 
 const useSourceMaps = true;
 
@@ -29,6 +33,49 @@ const buildDate = () => ({
             return { code: code.replace("'__BUILD_DATE__'", JSON.stringify(new Date().toISOString().slice(0, 10))), map: null };
         }
         return null;
+    },
+});
+
+/**
+ * Build channel (scripts/channels.mjs): `npm start` serves the dev channel, `npm run build` is the
+ * release, `npm run build:dev` / `build:beta` the others. The release channel is left untouched.
+ */
+const CHANNEL = channelFromEnv(process.env.SERVE !== 'false' ? 'dev' : 'release');
+const CHANNEL_CFG = channelConfig(CHANNEL, readConfigSource(readFileSync('src/pluginConfig.ts', 'utf8')), process.env.VT_VERSION || '');
+
+const channelSources = () => ({
+    name: 'vt-channel-sources',
+    transform(code, id) {
+        if (id.endsWith('/src/lib/channel.ts')) {
+            return { code: code.replace("'__VT_CHANNEL__'", JSON.stringify(CHANNEL)), map: null };
+        }
+        if (CHANNEL_CFG && id.endsWith('/src/pluginConfig.ts')) {
+            return { code: rewriteConfigSource(code, CHANNEL_CFG), map: null };
+        }
+        return null;
+    },
+});
+
+const channelConfigOut = () => ({
+    name: 'vt-channel-config',
+    // after Windy's transform-to-esm-plugin, which reads pluginConfig.ts from disk: rewrite the
+    // config it embedded (`__pluginConfig`) and the plugin.json it wrote
+    renderChunk(code, _chunk, options) {
+        if (!CHANNEL_CFG) {
+            return null;
+        }
+        const head = 'const __pluginConfig =  ';
+        const start = code.indexOf(head);
+        const end = start < 0 ? -1 : code.indexOf('\n};', start);
+        if (start < 0 || end < 0) {
+            throw new Error('vt-channel: __pluginConfig not found');
+        }
+        const cfg = { ...JSON.parse(code.slice(start + head.length, end + 2)), ...CHANNEL_CFG };
+        const json = JSON.stringify(cfg, undefined, 2);
+        writeFileSync(options.file.replace(/[\\/][^\\/]*$/, '') + '/plugin.json', json);
+        const ms = new MagicString(code);
+        ms.overwrite(start + head.length, end + 2, json);
+        return { code: ms.toString(), map: options.sourcemap ? ms.generateMap({ hires: true }) : null };
     },
 });
 
@@ -62,6 +109,7 @@ export default {
     },
     plugins: [
         buildDate(),
+        channelSources(),
         rollupSvelte({
             emitCss: false,
             preprocess: {
@@ -87,6 +135,7 @@ export default {
         }),
         commonjs(),
         transformCodeToESMPlugin(),
+        channelConfigOut(),
         process.env.SERVE !== 'false' &&
             serve({
                 contentBase: 'dist',
