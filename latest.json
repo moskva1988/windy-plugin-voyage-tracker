@@ -1,6 +1,6 @@
 {
-    "version": "0.3.1",
-    "installUrl": "https://windy-plugins.com/18311901/windy-plugin-voyage-tracker/0.3.1/plugin.min.js",
-    "released": "2026-12-17",
-    "notes": "Update check on every open, phone and QR guide"
+    "version": "0.3.2",
+    "installUrl": "https://windy-plugins.com/18311901/windy-plugin-voyage-tracker/0.3.2/plugin.min.js",
+    "released": "2026-12-18",
+    "notes": "Anonymous usage count"
 }
