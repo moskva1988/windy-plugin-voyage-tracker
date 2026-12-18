@@ -382,6 +382,7 @@
             Forecast data © Windy.com and the model providers.<br />
             Distances on WGS84: RL = rhumb line, GC = great circle (geodesic). Times in UTC or the ship's clock selected above (stored in UTC).<br />
             {#if IS_RELEASE}Checks GitHub for a new version each time it opens.{/if}
+            {#if USAGE_ON}<br />Sends an anonymous usage count once a day.{/if}
             {#if config.repository && !config.repository.includes('OWNER')}
                 <br /><a class="vt__link" href={config.repository} target="_blank" rel="noopener noreferrer">{config.repository.replace(/^https?:\/\//, '')}</a>
             {/if}
@@ -452,6 +453,7 @@
     } from './core/support';
     import type { SupportAnswer, SupportState } from './core/support';
     import { fetchLatest } from './lib/update';
+    import { USAGE_ON, usagePing } from './lib/usage';
     import { openWindyPlugins, startUpdate } from './windy/pluginInstall';
     import { NEWS_URL, SUPPORT_LABEL, SUPPORT_LINK_URL, SUPPORT_QR_URL } from './lib/support';
     import { BUILD_DATE } from './lib/build';
@@ -1468,6 +1470,7 @@
         if (typeof v === 'string' && v.length > 1) {
             void handleLinkToken(v);
         }
+        usagePing();
     };
 
     onMount(() => {
@@ -1496,10 +1499,18 @@
         if (IS_RELEASE) {
             void runCheck(false);
         }
+        // usage count: one check on open, then on any action in the pane (one delegated listener)
+        if (USAGE_ON) {
+            contentEl.addEventListener('click', usagePing, true);
+            contentEl.addEventListener('change', usagePing, true);
+            usagePing();
+        }
     });
 
     onDestroy(() => {
         destroyed = true;
+        contentEl?.removeEventListener('click', usagePing, true);
+        contentEl?.removeEventListener('change', usagePing, true);
         clearTimeout(checkTimer);
         closeHelp();
         closeSupportCard();

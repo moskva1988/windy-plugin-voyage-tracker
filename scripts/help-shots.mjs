@@ -81,6 +81,9 @@ export async function launch(dir) {
         CHROME,
         [
             '--headless=new',
+            // our own pictures and checks must not be counted as users: the usage counter is unreachable here
+            // (VT_COUNTER_TEST=1 lets one mark through, for an end-to-end check; delete that row afterwards)
+            ...(process.env.VT_COUNTER_TEST === '1' ? [] : ['--host-resolver-rules=MAP *.workers.dev 0.0.0.0']),
             '--disable-gpu',
             '--no-first-run',
             '--no-default-browser-check',

@@ -78,6 +78,8 @@ async function startChrome(dir, extra = []) {
         CHROME,
         [
             '--headless=new',
+            // our own pictures and checks must not be counted as users: the usage counter is unreachable here
+            '--host-resolver-rules=MAP *.workers.dev 0.0.0.0',
             '--no-first-run',
             '--no-default-browser-check',
             '--hide-scrollbars',

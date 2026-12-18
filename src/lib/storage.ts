@@ -6,6 +6,8 @@ import { sanitizeUpdateState } from '../core/update';
 import type { UpdateState } from '../core/update';
 import { sanitizeSupportState } from '../core/support';
 import type { SupportState } from '../core/support';
+import { sanitizeUsageState } from '../core/usage';
+import type { UsageState } from '../core/usage';
 
 import { STORAGE_KEY } from './channel';
 
@@ -105,6 +107,26 @@ export function patchStoredUpdate(patch: Partial<UpdateState>): void {
         const settings = { ...defaultSettings, ...(s.settings ?? {}) };
         settings.update = { ...sanitizeUpdateState(settings.update), ...patch };
         localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...s, settings }));
+    } catch {
+        /* storage full or blocked */
+    }
+}
+
+/** localStorage key of the usage count (install id, last day sent); kept apart from the voyage. */
+export const USAGE_KEY = `${STORAGE_KEY}:usage`;
+
+export function loadUsage(): UsageState {
+    try {
+        const raw = localStorage.getItem(USAGE_KEY);
+        return raw ? sanitizeUsageState(JSON.parse(raw)) : {};
+    } catch {
+        return {};
+    }
+}
+
+export function saveUsage(s: UsageState): void {
+    try {
+        localStorage.setItem(USAGE_KEY, JSON.stringify(sanitizeUsageState(s)));
     } catch {
         /* storage full or blocked */
     }

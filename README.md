@@ -73,7 +73,7 @@ src/
   windy/           the only code that talks to Windy (map layers, timeline, point forecasts, pluginInstall.ts = Update button,
                    phoneLayout.ts = phone drawer, edge tab and map time buttons — the only file using Windy's phone DOM)
   components/      Svelte UI parts
-  lib/             formatting, storage, clipboard helpers; support.ts + supportQr.generated.ts; channel.ts; qr.ts (QR drawing)
+  lib/             formatting, storage, clipboard helpers; support.ts + supportQr.generated.ts; channel.ts; qr.ts (QR drawing); usage.ts (usage count)
   plugin.svelte    the plugin pane
   pluginConfig.ts  plugin manifest
 test/              vitest unit tests (reference values cited in the files)
@@ -786,6 +786,27 @@ private (installed by URL), so it checks by itself.
 - **Voyage data**: kept in localStorage (`windy-plugin-voyage-tracker/v1`). Windy's
   install/uninstall only touch the installed-plugins IndexedDB store and the account, not
   localStorage, so the voyage survives an update. (Windy clears all localStorage on **logout**.)
+
+## Usage count
+
+An anonymous count of how many installs use the plugin (per day, per month, ever). Off while
+`USAGE_URL` in `src/lib/usage.ts` is empty (as now), and always off in dev and beta builds.
+
+- **What is sent**: one POST to `USAGE_URL` with the plain-text body
+  `{"p":"voyage-tracker","id":"<install id>","v":"<plugin version>","d":"phone"|"tablet"|"desktop"}`
+  (product key, install id, version, device kind) — nothing else.
+  The install id is 16 random bytes (base64url, 22 characters) made on first use and kept under
+  `windy-plugin-voyage-tracker/v1:usage` with the last UTC day sent. `d` is Windy's own
+  `rootScope.device` (`mobile` → `phone`).
+- **When**: when the plugin opens and on any click or change in the pane, at most once per UTC day
+  (a day counts once the server answered OK). A failed attempt is retried on a later action, not
+  within 5 minutes; one request at a time, 10 s timeout, failures are silent.
+- **Never sent**: no Windy account, no route, positions, ship or voyage name. The server stores
+  no IP address and no User-Agent; it keeps the country (two letters) given by Cloudflare.
+- **Receiver**: the owner's separate metrics service (a Cloudflare Worker counting several
+  products), not part of this repository. Pure logic in `src/core/usage.ts`, tests in
+  `test/usage.test.ts`.
+  About shows "Sends an anonymous usage count once a day." only while the count is on.
 
 ## Publishing
 
