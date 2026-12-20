@@ -1,6 +1,6 @@
 {
-    "version": "0.3.2",
-    "installUrl": "https://windy-plugins.com/18311901/windy-plugin-voyage-tracker/0.3.2/plugin.min.js",
-    "released": "2026-12-18",
-    "notes": "Anonymous usage count"
+    "version": "0.3.3",
+    "installUrl": "https://windy-plugins.com/18311901/windy-plugin-voyage-tracker/0.3.3/plugin.min.js",
+    "released": "2026-12-20",
+    "notes": "Pin the weather block, append a route from a file, rain in the weather table"
 }
