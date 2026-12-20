@@ -9,7 +9,7 @@
  */
 import { getPointForecastData } from '@windy/fetch';
 
-import { pointKey, rainRateAt, roundTo } from '../core/shipInfo';
+import { pointKey, precipMarks, rainRateAt, roundTo } from '../core/shipInfo';
 import { nearestStep, valueAt } from '../core/weather';
 import type { WaveCell, WindCell } from '../core/weather';
 
@@ -104,7 +104,16 @@ export function windAt(s: Series, t: number): WindCell | undefined {
     if (i < 0) {
         return undefined;
     }
-    return { ms: valueAt(s.wind, i), gustMs: valueAt(s.windGust, i), dir: valueAt(s.windDir, i), rainMmH: rainRateAt(s, i) };
+    // snow / thunder from the same series (no extra request); flags only when set
+    const m = precipMarks(s, t);
+    return {
+        ms: valueAt(s.wind, i),
+        gustMs: valueAt(s.windGust, i),
+        dir: valueAt(s.windDir, i),
+        rainMmH: rainRateAt(s, i),
+        ...(m.snow ? { snow: true } : {}),
+        ...(m.thunder ? { thunder: true } : {}),
+    };
 }
 
 export function wavesAt(s: Series, t: number): WaveCell | undefined {

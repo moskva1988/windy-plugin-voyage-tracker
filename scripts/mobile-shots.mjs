@@ -19,7 +19,12 @@
  * in portrait and landscape; the time buttons move the timeline (tap = step, long press = 24 h);
  * the ship bubble opens with a tap while the drawer is hidden; QR codes (40 points; 400 points,
  * thinned) decode with jsQR to exactly the voyage link; a voyage link opened in a fresh plugin loads
- * without asking, over another voyage asks first, and the same link again asks nothing.
+ * without asking, over another voyage shows the Replace voyage / Append to route / Cancel card (Cancel
+ * keeps, Append adds the waypoints), and the same link again asks nothing; the pinned ship info block
+ * starts bottom-left in the free area on a phone (portrait and landscape) and top-left on desktop, never
+ * over the time buttons, the drawer tab, Windy's buttons or the timeline, follows a drag, keeps its place
+ * after a reload, is re-placed on rotation and returns to the ship when unpinned; the weather table has
+ * a working top scrollbar, a sticky header row and Time column, a Rain column, and rows still click.
  */
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -58,6 +63,42 @@ window.phoneState = () => { const r = document.querySelector('.plugin-mobile-bot
     voyage: (JSON.parse(localStorage.getItem('windy-plugin-voyage-tracker/v1') || '{}').voyage || {}).name || '',
     ship: !!document.querySelector('.vt-ship'), bubble: !!document.querySelector('.vt-bub__box'), bubbleOpen: !!document.querySelector('.vt-bub--open'),
     track: document.querySelectorAll('#mapsvg path[stroke]').length }; };
+window.dockState = () => { const d = document.querySelector('.vt-dock'); const b = d && d.children.length ? box(d) : null;
+  const a = d && d.dataset.area ? d.dataset.area.split(',').map(Number) : null;
+  const tab = box('.vt-m-tab'), bar = box('.vt-m-bar'), col = box('.mobile-ui'), cal = box('#plugin-mobile-calendar'), tc = box('.timecode');
+  const st = JSON.parse(localStorage.getItem('windy-plugin-voyage-tracker/v1') || '{}').settings || {};
+  return { pinned: !!b, box: b, area: a, vw: innerWidth, vh: innerHeight,
+    inside: !!(b && a && b.x >= a[0] - 0.5 && b.y >= a[1] - 0.5 && b.x + b.w <= a[2] + 0.5 && b.y + b.h <= a[3] + 0.5),
+    overlaps: [hit(b, tab) && 'tab', hit(b, bar) && 'time bar', hit(b, col) && 'buttons', hit(b, cal) && 'timeline', hit(b, tc) && 'time bubble'].filter(Boolean),
+    onShip: !!document.querySelector('.vt-bub-icon .vt-bub'), open: !!document.querySelector('.vt-bub--open'),
+    place: st.shipInfoPlace || null, pinnedSetting: !!st.shipInfoPinned }; };
+window.dragDock = async (dx, dy) => { const t = document.querySelector('.vt-dock .vt-bub__box'); const r = t.getBoundingClientRect(); const x = r.left + 10, y = r.top + r.height - 6;
+  const ev = (type, cx, cy) => t.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 7, isPrimary: true, clientX: cx, clientY: cy, button: 0 }));
+  ev('pointerdown', x, y); for (let i = 1; i <= 8; i++) { ev('pointermove', x + dx * i / 8, y + dy * i / 8); await new Promise(r => setTimeout(r, 16)); }
+  ev('pointerup', x + dx, y + dy); t.click(); };
+window.wxState = async () => { const top = document.querySelector('.wx__top'), sc = document.querySelector('.wx__scroll');
+  if (!sc) return null;
+  const th = sc.querySelector('th'), td = () => sc.querySelector('tbody td'), rain = [...sc.querySelectorAll('tbody tr')].map(r => r.textContent);
+  const out = { topShown: !!top && getComputedStyle(top).display !== 'none', boxW: sc.clientWidth, scrollW: sc.scrollWidth, boxH: sc.clientHeight, scrollH: sc.scrollHeight,
+    rainHead: [...sc.querySelectorAll('th')].some(h => h.textContent.trim() === 'Rain'), noRain: rain.some(t => t.includes('No rain')), rated: rain.some(t => /light|moderate|heavy|violent/.test(t)) };
+  const thumb = top.querySelector('.wx__thumb'), tl = () => thumb.getBoundingClientRect().left - top.getBoundingClientRect().left;
+  sc.scrollLeft = 120; await new Promise(r => setTimeout(r, 120));
+  out.topFollows = tl() > 2 && sc.scrollLeft > 0;
+  sc.scrollLeft = 0; await new Promise(r => setTimeout(r, 120));
+  const tr = thumb.getBoundingClientRect(), pe = (type, x) => top.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 9, clientX: x, clientY: tr.top + 3, button: 0 }));
+  pe('pointerdown', tr.left + 5); pe('pointermove', tr.left + 45); pe('pointerup', tr.left + 45); await new Promise(r => setTimeout(r, 120));
+  out.boxFollows = sc.scrollLeft > 20 && Math.abs(tl() - 40) < 2;
+  out.thumbW = Math.round(tr.width);
+  sc.scrollTop = 200; await new Promise(r => setTimeout(r, 120));
+  const b = sc.getBoundingClientRect();
+  out.headerStays = Math.abs(th.getBoundingClientRect().top - b.top) < 1.5;
+  const first = [...sc.querySelectorAll('tbody tr')].find(r => r.getBoundingClientRect().top > b.top + 30).querySelector('td');
+  out.timeStays = Math.abs(first.getBoundingClientRect().left - b.left) < 1.5;
+  out.timeOpaque = getComputedStyle(first).backgroundColor;
+  // a row click still moves the timeline
+  const ts0 = W.store.get('timestamp'); first.parentElement.click(); await new Promise(r => setTimeout(r, 120));
+  out.rowClick = W.store.get('timestamp') !== ts0 || first.parentElement.classList.contains('sel');
+  sc.scrollTop = 0; sc.scrollLeft = 0; return out; };
 window.tapTab = () => { const t = document.querySelector('.vt-m-tab'); t.dispatchEvent(new PointerEvent('pointerdown', { clientX: 5, bubbles: true })); t.dispatchEvent(new PointerEvent('pointerup', { clientX: 5, bubbles: true })); };
 window.press = async (label, ms) => { const b = [...document.querySelectorAll('.vt-m-bar button')].find(x => x.textContent === label); if (!b) throw new Error('no map button ' + label);
   b.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); await new Promise(r => setTimeout(r, ms)); b.dispatchEvent(new PointerEvent('pointerup', { bubbles: true })); b.click(); };
@@ -204,7 +245,16 @@ async function main() {
         }
         await tab('Weather');
         await cdp.eval(`(async () => { byText('button', 'Refresh weather').click(); for (let i = 0; i < 400 && !$$('.wx button').some(b => b.textContent.trim() === 'Refresh weather'); i++) await wait(100); await wait(200); })()`);
+        for (let i = 0; i < 200 && (await cdp.eval(`/Fetched|Loading/.test(document.querySelector('.wx').textContent)`)); i++) {
+            await sleep(100);
+        }
+        await sleep(300);
         await png('mobile-portrait-open-weather.png');
+        const wx = await cdp.eval('wxState()');
+        log('weather table (portrait drawer):', JSON.stringify(wx));
+        if (!wx || !wx.topShown || !wx.topFollows || !wx.boxFollows || !wx.headerStays || !wx.timeStays || !wx.rainHead || !(wx.noRain || wx.rated) || !wx.rowClick || /rgba\(.*, 0\)|transparent/.test(wx.timeOpaque)) {
+            fail('weather table: top scrollbar, sticky header / Time column, rain column or row click wrong');
+        }
 
         // ---------- landscape 844 × 390 ----------
         await setSize(cdp, 844, 390, true);
@@ -227,6 +277,20 @@ async function main() {
         }
         geometry.landscapeOpen = { drawer: s.drawer, tab: s.tab };
         await png('mobile-landscape-open.png');
+        await tab('Weather');
+        await cdp.eval(`byText('button', 'Refresh weather').click()`);
+        await sleep(300);
+        for (let i = 0; i < 200 && (await cdp.eval(`/Fetched|Loading/.test(document.querySelector('.wx').textContent)`)); i++) {
+            await sleep(100);
+        }
+        await cdp.eval(`document.querySelector('.wx__top').scrollIntoView({ block: 'start' })`);
+        await sleep(200);
+        await png('mobile-landscape-open-weather.png');
+        const wxl = await cdp.eval('wxState()');
+        log('weather table (landscape drawer):', JSON.stringify(wxl));
+        if (!wxl || wxl.scrollH <= wxl.boxH || !wxl.headerStays || !wxl.timeStays || !wxl.topFollows || !wxl.boxFollows) {
+            fail('weather table (landscape): no own vertical scroll, or header / Time column not sticky');
+        }
         // rotate without reload
         await setSize(cdp, 390, 844, true);
         await sleep(500);
@@ -235,6 +299,76 @@ async function main() {
             fail('rotation to portrait did not re-layout');
         }
         log('rotated to portrait without reload: drawer', JSON.stringify(s.drawer));
+
+        // ---------- pinned ship info block ----------
+        const dockOk = (d, where) => {
+            if (!d.pinned || !d.inside || d.overlaps.length) {
+                fail(`${where}: pinned block missing, outside the free area, or over ${d.overlaps.join(', ')} (${JSON.stringify(d)})`);
+            }
+        };
+        await setSize(cdp, 390, 844, true);
+        await page('phone.html', 'nodev');
+        await cdp.eval(`document.querySelector('.vt-bub__pinb').click()`);
+        await sleep(500);
+        let d = await cdp.eval('dockState()');
+        log('pinned, portrait default:', JSON.stringify({ box: d.box, area: d.area }));
+        dockOk(d, 'pinned portrait');
+        if (d.onShip || Math.abs(d.box.x - d.area[0]) > 1 || Math.abs(d.box.y + d.box.h - d.area[3]) > 1) {
+            fail('pinned portrait: not at the bottom-left of the free area');
+        }
+        await png('mobile-pinned-portrait.png');
+        await cdp.eval('dragDock(60, -260)');
+        await sleep(700); // saved 400 ms after the change
+        const dragged = await cdp.eval('dockState()');
+        log('dragged:', JSON.stringify({ box: dragged.box, place: dragged.place }));
+        dockOk(dragged, 'pinned after drag');
+        if (Math.abs(dragged.box.x - d.box.x - 60) > 2 || Math.abs(dragged.box.y - d.box.y + 260) > 2 || !dragged.place?.phonePortrait || dragged.open !== d.open) {
+            fail('drag: block did not follow, place not stored, or the drag toggled the block');
+        }
+        await page('phone.html', 'nodev,keep');
+        await sleep(300);
+        d = await cdp.eval('dockState()');
+        log('after reload:', JSON.stringify(d.box));
+        if (!d.pinned || Math.abs(d.box.x - dragged.box.x) > 1 || Math.abs(d.box.y - dragged.box.y) > 1) {
+            fail('pinned place did not survive a reload');
+        }
+        await setSize(cdp, 844, 390, true);
+        await sleep(700);
+        d = await cdp.eval('dockState()');
+        log('rotated to landscape:', JSON.stringify({ box: d.box, area: d.area }));
+        dockOk(d, 'pinned landscape');
+        if (Math.abs(d.box.x - d.area[0]) > 1 || Math.abs(d.box.y + d.box.h - d.area[3]) > 1) {
+            fail('pinned landscape: not at the bottom-left default');
+        }
+        await png('mobile-pinned-landscape.png');
+        await setSize(cdp, 390, 844, true);
+        await sleep(700);
+        d = await cdp.eval('dockState()');
+        dockOk(d, 'pinned, rotated back');
+        if (Math.abs(d.box.x - dragged.box.x) > 1 || Math.abs(d.box.y - dragged.box.y) > 1) {
+            fail(`rotated back: the portrait place was not re-applied (${JSON.stringify({ box: d.box, area: d.area })})`);
+        }
+        await cdp.eval(`document.querySelector('.vt-dock .vt-bub__pinb').click()`);
+        await sleep(500);
+        d = await cdp.eval('dockState()');
+        log('unpinned:', JSON.stringify({ pinned: d.pinned, onShip: d.onShip }));
+        if (d.pinned || !d.onShip || d.pinnedSetting) {
+            fail('unpin did not return the block to the ship');
+        }
+        // desktop: top-left under Windy's search, left of the plugin pane
+        await setSize(cdp, 1280, 1000, false);
+        await page('desktop.html', 'open');
+        await cdp.eval(`document.querySelector('.vt-bub__pinb').click()`);
+        await sleep(500);
+        d = await cdp.eval('dockState()');
+        log('pinned, desktop default:', JSON.stringify({ box: d.box, area: d.area, open: d.open }));
+        dockOk(d, 'pinned desktop');
+        if (Math.abs(d.box.x - d.area[0]) > 1 || Math.abs(d.box.y - d.area[1]) > 1 || d.box.x + d.box.w > 820 || !d.open) {
+            fail('pinned desktop: not top-left of the free area, over the pane, or closed');
+        }
+        await png('desktop-pinned.png', { x: 0, y: 0, width: 820, height: 400 });
+        await setSize(cdp, 390, 844, true);
+        geometry.pinned = { portraitDefault: true, dragged: dragged.box };
 
         // ---------- step setting ----------
         await page('phone.html', 'nodev', true);
@@ -261,24 +395,36 @@ async function main() {
         await cdp.eval(`window.__app.onopen({ v: ${JSON.stringify(token)} })`);
         await sleep(900); // the plugin saves 400 ms after a change
         s = await state();
-        const c1 = await cdp.eval('window.__confirms.length');
+        const c1 = await cdp.eval(`window.__confirms.length + (document.querySelector('.vc') ? 1 : 0)`);
         log('link, first open:', s.voyage, '· asked', c1, '· drawer hidden', s.hidden);
         if (s.voyage !== 'Singapore – Hong Kong' || c1 !== 0 || !s.hidden) {
             fail('link in a fresh plugin: not loaded, asked, or drawer still open');
         }
         await cdp.eval(`window.__app.onopen({ v: ${JSON.stringify(token)} })`);
         await sleep(300);
-        if ((await cdp.eval('window.__confirms.length')) !== 0) {
+        if ((await cdp.eval(`window.__confirms.length + (document.querySelector('.vc') ? 1 : 0)`)) !== 0) {
             fail('the same link again asked to replace');
         }
         await page('phone.html', 'nodev', true);
-        await cdp.eval(`window.__confirmAnswer = false; window.__app.onopen({ v: ${JSON.stringify(token)} })`);
+        await cdp.eval(`window.__app.onopen({ v: ${JSON.stringify(token)} })`);
         await sleep(900);
-        const c2 = await cdp.eval('window.__confirms');
+        const card = await cdp.eval(`(() => { const c = document.querySelector('.vc'); return c ? { text: c.textContent.replace(/\\s+/g, ' ').trim(), buttons: [...c.querySelectorAll('button')].map(b => b.textContent.trim()) } : null; })()`);
+        await cdp.eval(`byText('.vc button', 'Cancel').click()`);
+        await sleep(900);
         const kept = await cdp.eval(`JSON.parse(localStorage.getItem('windy-plugin-voyage-tracker/v1')).voyage.waypoints.length`);
-        log('link over another voyage:', JSON.stringify(c2[0] ?? ''), '· declined → waypoints kept', kept);
-        if (c2.length !== 1 || !/40 waypoints/.test(c2[0]) || kept !== 8) {
-            fail('link over another voyage: no question, or replaced although declined');
+        log('link over another voyage:', JSON.stringify(card), '· Cancel → waypoints kept', kept);
+        if (!card || !/40 waypoints/.test(card.text) || card.buttons.join('|') !== 'Replace voyage|Append to route|Cancel' || kept !== 8) {
+            fail('link over another voyage: no choice card, or replaced although cancelled');
+        }
+        await page('phone.html', 'nodev', true);
+        await cdp.eval(`window.__app.onopen({ v: ${JSON.stringify(token)} })`);
+        await sleep(900);
+        await cdp.eval(`byText('.vc button', 'Append to route').click()`);
+        await sleep(900);
+        const appended = await cdp.eval(`JSON.parse(localStorage.getItem('windy-plugin-voyage-tracker/v1')).voyage`);
+        log('link, Append to route:', appended.name, '·', appended.waypoints.length, 'waypoints');
+        if (appended.name !== 'Singapore – Hong Kong' || appended.waypoints.length !== 48) {
+            fail('link, Append to route: waypoints not appended or the voyage replaced');
         }
 
         // ---------- QR: phone (40 points), desktop (40 / 400 points) ----------

@@ -130,6 +130,7 @@
                 outcome={pending.outcome}
                 source={pending.source}
                 mode={pending.mode}
+                canAppend={voyage.waypoints.length > 0}
                 hasReports={voyage.reports.length > 0}
                 fmt={ms => `${fmtTime(ms, tz)} (${tzl})`}
                 on:preview={e => layers?.previewRoute(e.detail)}
@@ -137,6 +138,9 @@
                 on:cancel={cancelImport}
             />
         {/key}
+    {/if}
+    {#if pendingVoyage}
+        <VoyageChoice incoming={pendingVoyage.voyage} source={pendingVoyage.source} canAppend={voyage.waypoints.length > 0} on:choose={e => chooseVoyage(e.detail)} />
     {/if}
 
     {#if tab === 'route'}
@@ -286,7 +290,7 @@
                 Voyage JSON (from this plugin or Easy Route Planner), a voyage link, or a route from an ECDIS or
                 planning tool: RTZ / RTZP, GPX, KML / KMZ, GeoJSON, NMEA WPL/RTE, CSV / TXT route sheets, Excel
                 .xlsx, or any text with positions. You can also drop a file on this pane. A preview is shown
-                before the route is replaced.
+                first: replace the route or append it.
             </div>
             {#if pasteFallback}
                 <div class="vt__hint">The browser did not allow reading the clipboard. Paste here (Ctrl+V / ⌘V) and press Import:</div>
@@ -397,6 +401,8 @@
     import DeviationPanel from './components/DeviationPanel.svelte';
     import HelpModal from './components/HelpModal.svelte';
     import ImportPreview from './components/ImportPreview.svelte';
+    import VoyageChoice from './components/VoyageChoice.svelte';
+    import { appendRoute } from './core/append';
     import QrPanel from './components/QrPanel.svelte';
     import SupportCard from './components/SupportCard.svelte';
     import UpdateStrip from './components/UpdateStrip.svelte';
@@ -502,6 +508,8 @@
     let pasteFallback = false;
     let pasteText = '';
     let pending: { outcome: ImportOutcome; source: string; mode: 'replace' | 'append' } | null = null;
+    /** A whole voyage (JSON, link) waiting for Replace voyage / Append to route / Cancel */
+    let pendingVoyage: { voyage: Voyage; source: string; after?: () => void } | null = null;
     let dragOver = false;
     let product = '';
 
@@ -552,6 +560,13 @@
     $: if (layers) {
         updateShip(pos, devPos);
     }
+    $: layers?.setPin({
+        pinned: !!settings.shipInfoPinned,
+        places: settings.shipInfoPlace ?? {},
+        onToggle: () => (settings = { ...settings, shipInfoPinned: !settings.shipInfoPinned }),
+        onPlace: (l, p) => (settings = { ...settings, shipInfoPlace: { ...(settings.shipInfoPlace ?? {}), [l]: p } }),
+        onTooBig: () => (settings = { ...settings, shipInfoOpen: false }),
+    });
     $: shipInfo?.setOptions(settings.shipInfo !== false, !!settings.shipInfoOpen, toggleShipInfo);
     $: if (shipInfo) {
         const windModel = windModelFor(product || selectedProduct());
@@ -680,7 +695,7 @@
         setSupport(accumulateNm(settings.support ?? {}, supportKey, track?.lastReport?.time, reportedRunNm(track)));
     }
     /** Something else needs the screen: the card goes away without counting as shown. */
-    $: if (supportCard && (pending || addMode || stripVisible || updPhase === 'updating')) {
+    $: if (supportCard && (pending || pendingVoyage || addMode || stripVisible || updPhase === 'updating')) {
         deferSupport();
     }
     // About tab, small print: the prompt's state (recomputed when the tab is shown)
@@ -716,7 +731,7 @@
         const key = voyageKey(voyage);
         let s = accumulateNm(settings.support ?? {}, key, track?.lastReport?.time, reportedRunNm(track));
         const completed = isVoyageCompleted(track, now);
-        const busy = !!help || !!pending || addMode || stripVisible || updPhase === 'updating';
+        const busy = !!help || !!pending || !!pendingVoyage || addMode || stripVisible || updPhase === 'updating';
         if (!supportCard && !busy && now - openedAt >= OPEN_DELAY_MS && promptReason(s, now, key, completed)) {
             const card = new SupportCard({ target: document.body, props: { url: SUPPORT_LINK_URL, seconds: CARD_SECONDS } });
             if (card.isShown()) {
@@ -1246,11 +1261,55 @@
     }
 
     // ---------- import / export ----------
-    function replaceVoyage(v: Voyage, source: string): boolean {
+    /**
+     * A whole voyage from a file, the clipboard or a link: loaded at once into an empty voyage; over a
+     * voyage with content the card asks Replace voyage / Append to route / Cancel. `after` runs when
+     * it was used.
+     */
+    function offerVoyage(v: Voyage, source: string, after?: () => void) {
         const hasContent = voyage.waypoints.length > 0 || voyage.reports.length > 0;
-        if (hasContent && !confirm(`Replace the current voyage with the one from ${source}?\n\n${v.name || 'Unnamed voyage'} — ${v.waypoints.length} waypoints, ${v.reports.length} reports.`)) {
-            return false;
+        if (!hasContent) {
+            loadVoyage(v, source);
+            after?.();
+            return;
         }
+        pending = null;
+        pendingVoyage = { voyage: v, source, after };
+        layers?.previewRoute(v.waypoints);
+    }
+
+    function chooseVoyage(choice: 'replace' | 'append' | 'cancel') {
+        const p = pendingVoyage;
+        pendingVoyage = null;
+        layers?.clearPreview();
+        if (!p) {
+            return;
+        }
+        if (choice === 'cancel') {
+            if (voyage.waypoints.length) {
+                layers?.fit(voyage);
+            }
+            return;
+        }
+        if (choice === 'replace') {
+            loadVoyage(p.voyage, p.source);
+        } else {
+            appendWaypoints(p.voyage.waypoints, p.source, 'voyage');
+        }
+        p.after?.();
+    }
+
+    function appendWaypoints(wps: Waypoint[], source: string, format: string) {
+        const r = appendRoute(voyage, wps);
+        voyage = r.voyage;
+        selectedPoint = -1;
+        layers?.fit(voyage);
+        flash('ok', `${r.added} waypoints appended from ${source} (${format}).`);
+        tab = 'route';
+        phone?.setOpen(false);
+    }
+
+    function loadVoyage(v: Voyage, source: string) {
         voyage = v;
         vessel = v.vessel ?? '';
         undoVoyage = null;
@@ -1260,7 +1319,6 @@
         tab = 'route';
         // phone: show the voyage on the map (the drawer slides away; the 🚢 tab brings it back)
         phone?.setOpen(false);
-        return true;
     }
 
     function clearImportInputs() {
@@ -1284,9 +1342,7 @@
             return;
         }
         if (outcome.voyage) {
-            if (replaceVoyage(outcome.voyage, source)) {
-                clearImportInputs();
-            }
+            offerVoyage(outcome.voyage, source, clearImportInputs);
             return;
         }
         if (outcome.linkToken) {
@@ -1295,15 +1351,14 @@
                 flash('err', r.errors.join(' '), 12000);
                 return;
             }
-            if (replaceVoyage(r.voyage, source)) {
-                clearImportInputs();
-            }
+            offerVoyage(r.voyage, source, clearImportInputs);
             return;
         }
         if (note) {
             outcome.notes.unshift(note);
         }
         layers?.clearPreview();
+        pendingVoyage = null;
         pending = { outcome, source, mode };
     }
 
@@ -1315,13 +1370,17 @@
         }
     }
 
-    function applyImport(d: { waypoints: Waypoint[]; etd?: number; name?: string }) {
+    function applyImport(d: { mode: 'replace' | 'append'; waypoints: Waypoint[]; etd?: number; name?: string }) {
         if (!pending) {
             return;
         }
-        const { mode, source, outcome } = pending;
+        const { source, outcome } = pending;
+        const mode = d.mode;
+        let count = d.waypoints.length;
         if (mode === 'append') {
-            voyage = { ...voyage, waypoints: [...voyage.waypoints, ...d.waypoints], nextWaypoint: null };
+            const r = appendRoute(voyage, d.waypoints);
+            voyage = r.voyage;
+            count = r.added;
         } else {
             voyage = {
                 ...voyage,
@@ -1337,7 +1396,7 @@
         if (source === 'text box' || source === 'pasted text') {
             clearImportInputs();
         }
-        flash('ok', `${d.waypoints.length} waypoints ${mode === 'append' ? 'appended' : 'imported'} from ${source} (${outcome.format}).`);
+        flash('ok', `${count} waypoints ${mode === 'append' ? 'appended' : 'imported'} from ${source} (${outcome.format}).`);
         tab = 'route';
         phone?.setOpen(false);
     }
@@ -1461,7 +1520,7 @@
             return;
         }
         settings = { ...settings, lastLinkToken: token };
-        replaceVoyage(r.voyage, 'the link');
+        offerVoyage(r.voyage, 'the link');
     }
 
     /** Called by Windy when the plugin opens; `params.v` is the voyage token from the router path, if any. */

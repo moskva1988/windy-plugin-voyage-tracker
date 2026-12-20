@@ -19,7 +19,7 @@ export const GUIDE: GuideSection[] = [
             'File → Open file…: the route file saved from the ECDIS (RTZ is best; GPX, CSV and Excel also work). You can also drop the file on the panel.',
             'Paste voyage: a route copied from an e-mail or another program. To type positions, use Route → “Enter or paste waypoints as text”.',
             'Check the preview: number of waypoints, first and last point, total distance. The route is drawn in orange on the map.',
-            'Replace route to accept it. Your ETD and speeds stay unless you tick “Use ETD from the file” or “Use leg speeds from the file” (shown when the file has them).',
+            'Replace route to accept it, or Append to route to add it after your last waypoint. Your ETD and speeds stay unless you tick “Use ETD from the file” or “Use leg speeds from the file” (shown when the file has them).',
         ],
     },
     {
@@ -40,7 +40,7 @@ export const GUIDE: GuideSection[] = [
             'Status: time, position, course, speed, distance run and to go, next waypoint with ETA.',
             'Jump to ETD, Now or ETA, or step back and forward by 3, 6 or 24 hours.',
             'Follow ship keeps the map centred on the vessel.',
-            'Ship info: the Windy layer on show at the ship; the arrow ⌄ opens wind, waves, swell and rain there.',
+            'Ship info: the Windy layer on show at the ship; the arrow ⌄ opens wind, waves, swell and rain there. The pin fixes it on the screen; drag it to a free place.',
         ],
         note: 'Bubble arrows point where the wind blows and the waves go; the degrees are where they come from (current: where it sets). Rain %: share of forecast models and neighbouring hours that show rain at this position — not an official probability.',
     },
@@ -49,7 +49,7 @@ export const GUIDE: GuideSection[] = [
         title: 'Weather along the route',
         lines: [
             'Every: a line every 3, 6, 12 or 24 hours.',
-            'Refresh weather loads wind, gusts, waves and swell at each position of the ship. Nothing is loaded until you press it.',
+            'Refresh weather loads wind, gusts, waves, swell and rain (No rain, light, moderate, heavy) at each position of the ship. Nothing is loaded until you press it.',
             'Click a line: the timeline and the map go to that time and place.',
             'Copy table to paste it into an e-mail or a spreadsheet.',
         ],

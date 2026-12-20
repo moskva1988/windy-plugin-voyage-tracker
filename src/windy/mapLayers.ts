@@ -17,6 +17,8 @@ import type { Voyage } from '../core/voyage';
 import { escapeHtml, fmtTime, offsetLabel } from '../lib/format';
 import { isValidOffset } from '../core/time';
 import { layoutBubbles } from '../core/shipInfo';
+import type { PinLayout, RelPlace } from '../core/bubblePin';
+import { BubbleDock, DOCK_CSS } from './bubbleDock';
 import { BUBBLE_CSS, BUBBLE_ICON_HTML, ShipBubble } from './shipBubble';
 
 const map = windyMap as L.LeafletGlMap;
@@ -86,6 +88,18 @@ interface ShipMarker {
     /** Ship info bubble (its own marker at the ship, above everything else) */
     bubbleMarker?: L.Marker;
     bubble?: ShipBubble;
+    /** The marker element the bubble lives in while not pinned */
+    bubbleHome?: HTMLElement;
+}
+
+/** Pinned ship info block: on / off, remembered places, and what to call when they change. */
+export interface PinOptions {
+    pinned: boolean;
+    places: Partial<Record<PinLayout, RelPlace>>;
+    onToggle(): void;
+    onPlace(layout: PinLayout, place: RelPlace): void;
+    /** Phone: the open block does not fit the free corner — collapse it */
+    onTooBig(): void;
 }
 
 export type ShipKind = 'plan' | 'dev';
@@ -176,10 +190,12 @@ export class VoyageLayers {
     private bubblesOn = false;
     private bubblesOpen = false;
     private onBubbleToggle: () => void = () => {};
+    private pin: PinOptions = { pinned: false, places: {}, onToggle: () => {}, onPlace: () => {}, onTooBig: () => {} };
+    private dock: BubbleDock | null = null;
 
     constructor() {
         this.style = document.createElement('style');
-        this.style.textContent = CSS + BUBBLE_CSS;
+        this.style.textContent = CSS + BUBBLE_CSS + DOCK_CSS;
         document.head.appendChild(this.style);
         map.on('moveend', this.onMoveEnd);
     }
@@ -395,6 +411,50 @@ export class VoyageLayers {
         this.layoutBubbles();
     }
 
+    /**
+     * Pinned / on the ship. Pinned: the bubble element(s) move from their map markers into a fixed,
+     * draggable box on the screen (windy/bubbleDock.ts); unpinned: back to the ships.
+     */
+    setPin(o: PinOptions): void {
+        const was = this.pin.pinned;
+        this.pin = o;
+        if (o.pinned && !this.dock) {
+            this.dock = new BubbleDock({
+                place: l => this.pin.places[l],
+                onPlace: (l, p) => this.pin.onPlace(l, p),
+                onTooBig: () => this.pin.onTooBig(),
+            });
+        }
+        if (o.pinned && !was) {
+            this.dock?.resetTooBig();
+        }
+        for (const kind of ['plan', 'dev'] as const) {
+            this.seat(kind);
+        }
+        if (!o.pinned && this.dock) {
+            this.dock.destroy();
+            this.dock = null;
+        }
+        this.layoutBubbles();
+    }
+
+    /** Puts a bubble where it belongs: in the dock when pinned, else in its ship marker. */
+    private seat(kind: ShipKind): void {
+        const sh = this.ships[kind];
+        const b = sh.bubble;
+        if (!b) {
+            return;
+        }
+        b.setPinned(this.pin.pinned);
+        if (this.pin.pinned && this.dock) {
+            if (b.el.parentElement !== this.dock.el) {
+                this.dock.add(b.el, kind === 'plan');
+            }
+        } else if (sh.bubbleHome && b.el.parentElement !== sh.bubbleHome) {
+            sh.bubbleHome.appendChild(b.el);
+        }
+    }
+
     /** The bubble of a ship on show (undefined when bubbles are off or the ship is hidden). */
     bubble(kind: ShipKind): ShipBubble | undefined {
         return this.ships[kind].bubble;
@@ -417,23 +477,38 @@ export class VoyageLayers {
             sh.bubbleMarker = undefined;
             return;
         }
-        sh.bubble = new ShipBubble(el, kind, () => this.onBubbleToggle());
+        sh.bubbleHome = el.parentElement ?? undefined;
+        sh.bubble = new ShipBubble(
+            el,
+            kind,
+            () => this.onBubbleToggle(),
+            () => this.pin.onToggle(),
+        );
         sh.bubble.setOpen(this.bubblesOpen);
+        this.seat(kind);
     }
 
     private removeBubble(kind: ShipKind): void {
         const sh = this.ships[kind];
+        sh.bubble?.el.remove();
         sh.bubbleMarker?.remove();
         sh.bubbleMarker = undefined;
         sh.bubble = undefined;
+        sh.bubbleHome = undefined;
     }
 
     /** Places the bubble(s) beside their ships on screen (two ships: never on top of each other). */
     layoutBubbles(): void {
-        const kinds = (['plan', 'dev'] as const).filter(k => this.ships[k].bubble && this.ships[k].pos);
-        if (!kinds.length) {
+        const all = (['plan', 'dev'] as const).filter(k => this.ships[k].bubble && this.ships[k].pos);
+        if (!all.length) {
             return;
         }
+        if (this.pin.pinned && this.dock) {
+            all.forEach(k => this.ships[k].bubble!.setTagged(all.length === 2));
+            this.dock.schedule();
+            return;
+        }
+        const kinds = all;
         const c = centerLon();
         const two = kinds.length === 2;
         try {
@@ -578,6 +653,8 @@ export class VoyageLayers {
         this.clearTracks();
         this.clearPreview();
         this.updateShips(null, null);
+        this.dock?.destroy();
+        this.dock = null;
         this.style.remove();
     }
 }

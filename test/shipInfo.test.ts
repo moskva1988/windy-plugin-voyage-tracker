@@ -342,3 +342,25 @@ describe('chance of rain from model agreement', () => {
         expect(precipMarks(undefined, t0)).toEqual({ snow: false, thunder: false });
     });
 });
+
+describe('rain in the weather tables (same rating as the bubble)', () => {
+    it('No rain, light, moderate, heavy, violent; "—" without data', async () => {
+        const { rainCell, rainText, rainRow, NO_RAIN } = await import('../src/core/shipInfo');
+        expect(rainCell(undefined)).toEqual({ text: '—' });
+        expect(rainCell(-1)).toEqual({ text: '—' });
+        expect(rainCell(0)).toEqual({ text: NO_RAIN, drops: 0, title: '0.0 mm/h' });
+        expect(rainCell(0.05).text).toBe('No rain');
+        for (const mm of [0.1, 1, 2.5, 9.9, 10, 49, 50, 80]) {
+            const row = rainRow('Rain', mm);
+            const cell = rainCell(mm);
+            expect(cell.drops).toBe(row.drops);
+            expect(cell.text).toBe(row.word);
+            expect(cell.title).toBe(row.title);
+        }
+        expect(rainCell(12, true, true)).toEqual({ text: 'heavy', drops: 3, title: '12.0 mm/h', snow: true, thunder: true });
+        expect(rainText(rainCell(undefined))).toBe('');
+        expect(rainText(rainCell(0))).toBe('No rain');
+        expect(rainText(rainCell(1, true))).toBe('light snow');
+        expect(rainText(rainCell(20, false, true))).toBe('heavy, thunder');
+    });
+});

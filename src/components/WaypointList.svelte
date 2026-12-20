@@ -2,6 +2,8 @@
     Editable waypoint list. Long routes (hundreds of unnamed route points) are collapsed:
     named points, ports, the first and last point and points with leg settings are shown;
     runs of plain route points become "… N route points" groups that expand on click.
+    An expanded group lists the SAME full row for each point (port, RL/GC, speed, stay): a point
+    in a group is an ordinary waypoint, only folded away.
 -->
 <div class="wpl">
     {#if schedule && waypoints.length}<div class="wpl__tzhead">ETA / ETD ({offsetLabel(tz)})</div>{/if}
@@ -12,34 +14,13 @@
                 {expanded.has(item.start) ? '▾' : '▸'} … {item.end - item.start + 1} route points
                 (#{item.start + 1}–{item.end + 1})
             </div>
-            {#if expanded.has(item.start)}
-                {#each range(item.start, Math.min(item.end, item.start + GROUP_PAGE - 1)) as i (i)}
-                    {@const w = waypoints[i]}
-                    {@const s = schedule?.[i]}
-                    <div class="wpl__row wpl__row--sub" class:passed={s?.passed}>
-                        <div class="wpl__line">
-                            <span class="wpl__idx">{i + 1}</span>
-                            <input class="wpl__name" placeholder="name" value={w.name ?? ''}
-                                on:change={e => patch(i, { name: e.currentTarget.value.trim() || undefined })} />
-                            <input class="wpl__pos" class:bad={posErr[i]} value={fmtPos(w)}
-                                title={posErr[i] ?? 'Position'} on:change={e => setPos(i, e.currentTarget.value)} />
-                        </div>
-                        <div class="wpl__line wpl__line--small">
-                            <span class="wpl__eta">{s?.eta != null ? fmtTimeShort(s.eta, tz) : ''}</span>
-                            <button class="wpl__btn" title="Insert a waypoint after this one" on:click={() => dispatch('insert', i)}>＋</button>
-                            <button class="wpl__btn" title="Delete" on:click={() => dispatch('delete', i)}>✕</button>
-                        </div>
-                    </div>
-                {/each}
-                {#if item.end - item.start + 1 > GROUP_PAGE}
-                    <div class="wpl__more">… {item.end - item.start + 1 - GROUP_PAGE} more not listed (edit via text or file)</div>
-                {/if}
-            {/if}
+        {:else if item.type === 'more'}
+            <div class="wpl__more">… {item.count} more not listed (edit via text or file)</div>
         {:else}
             {@const i = item.index}
             {@const w = waypoints[i]}
             {@const s = schedule?.[i]}
-            <div class="wpl__row" class:passed={s?.passed} class:port={w.kind === 'port'}>
+            <div class="wpl__row" class:wpl__row--sub={item.sub} class:passed={s?.passed} class:port={w.kind === 'port'}>
                 <div class="wpl__line">
                     <span class="wpl__idx">{i + 1}</span>
                     <input class="wpl__name" placeholder="name" value={w.name ?? ''}
@@ -84,6 +65,7 @@
     import { formatLatLon, parseLatLon } from '../core/coords';
     import type { WaypointTime } from '../core/track';
     import type { Waypoint } from '../core/voyage';
+    import { waypointItems } from '../core/waypointItems';
     import { fmtNm, fmtTimeShort, offsetLabel } from '../lib/format';
     import type { UtcOffset } from '../core/time';
 
@@ -93,54 +75,16 @@
     /** Clock for display (null = UTC) */
     export let tz: UtcOffset = null;
 
-    const GROUP_PAGE = 200;
     const dispatch = createEventDispatcher<{
         update: { index: number; patch: Partial<Waypoint> };
         delete: number;
         insert: number;
     }>();
 
-    type Item = { type: 'row'; index: number; key: string } | { type: 'group'; start: number; end: number; key: string };
-
     let expanded = new Set<number>();
     let posErr: Record<number, string> = {};
 
-    const important = (w: Waypoint, i: number, n: number) =>
-        i === 0 || i === n - 1 || !!w.name || w.kind === 'port' || w.leg === 'GC' || w.speedKn !== undefined || !!w.stayHours;
-
-    $: items = buildItems(waypoints);
-
-    function buildItems(wps: Waypoint[]): Item[] {
-        const n = wps.length;
-        const out: Item[] = [];
-        if (n <= 40) {
-            return wps.map((_, i) => ({ type: 'row', index: i, key: `r${i}` }));
-        }
-        let runStart = -1;
-        for (let i = 0; i < n; i++) {
-            if (important(wps[i], i, n)) {
-                if (runStart >= 0) {
-                    out.push({ type: 'group', start: runStart, end: i - 1, key: `g${runStart}` });
-                    runStart = -1;
-                }
-                out.push({ type: 'row', index: i, key: `r${i}` });
-            } else if (runStart < 0) {
-                runStart = i;
-            }
-        }
-        if (runStart >= 0) {
-            out.push({ type: 'group', start: runStart, end: n - 1, key: `g${runStart}` });
-        }
-        return out;
-    }
-
-    function range(a: number, b: number): number[] {
-        const r: number[] = [];
-        for (let i = a; i <= b; i++) {
-            r.push(i);
-        }
-        return r;
-    }
+    $: items = waypointItems(waypoints, expanded);
 
     function toggle(start: number) {
         if (expanded.has(start)) {

@@ -104,6 +104,43 @@ export function rainRow(label: string, mmPerHour: number | undefined, chance?: n
     return row;
 }
 
+/** Rain in a weather table cell: the bubble's rating, with "No rain" spelled out ("—" = no data). */
+export interface RainCell {
+    /** "No rain", "light", "moderate", "heavy", "violent" or "—" */
+    text: string;
+    /** 0–3 filled symbols (undefined = no data) */
+    drops?: number;
+    snow?: boolean;
+    thunder?: boolean;
+    /** "1.2 mm/h" */
+    title?: string;
+}
+
+export const NO_RAIN = 'No rain';
+
+export function rainCell(mmPerHour: number | undefined, snow = false, thunder = false): RainCell {
+    const r = rainRow('Rain', mmPerHour, undefined, snow, thunder);
+    if (r.drops === undefined) {
+        return { text: DASH };
+    }
+    const cell: RainCell = { text: r.drops === 0 ? NO_RAIN : (r.word ?? ''), drops: r.drops, title: r.title };
+    if (r.snow) {
+        cell.snow = true;
+    }
+    if (r.thunder) {
+        cell.thunder = true;
+    }
+    return cell;
+}
+
+/** Plain text for copied tables: "No rain", "moderate", "light snow", "heavy, thunder"; "" = no data. */
+export function rainText(c: RainCell): string {
+    if (c.drops === undefined) {
+        return '';
+    }
+    return `${c.text}${c.snow && c.drops > 0 ? ' snow' : ''}${c.thunder ? ', thunder' : ''}`;
+}
+
 /** Rain rates (mm/h) of one model at the forecast step nearest the time and the steps either side. */
 export interface RainSamples {
     prev?: number;

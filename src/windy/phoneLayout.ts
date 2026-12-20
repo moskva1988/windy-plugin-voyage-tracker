@@ -93,9 +93,10 @@ html.vt-phone body.vt-phone #map-container { transform: none !important; border-
 html.vt-phone--hidden body.vt-phone #search, html.vt-phone--hidden body.vt-phone #plugin-picker-mobile { display: revert !important; }
 /* ship info bubble (windy/shipBubble.ts): a finger-sized chevron; a tap on the bubble toggles it */
 .vt-phone .vt-bub__btn { width: 34px; height: 30px; right: -1px; top: -1px; }
-.vt-phone .vt-bub__box { padding-right: 34px; cursor: pointer; }
-.vt-phone .vt-bub--tagged .vt-bub__box { padding-right: 56px; }
-.vt-phone .vt-bub__tag { right: 34px; }
+.vt-phone .vt-bub__pinb { width: 30px; height: 30px; right: 32px; top: -1px; }
+.vt-phone .vt-bub__box { padding-right: 64px; cursor: pointer; }
+.vt-phone .vt-bub--tagged .vt-bub__box { padding-right: 86px; }
+.vt-phone .vt-bub__tag { right: 64px; }
 `;
 
 export interface PhoneTimeHandlers {

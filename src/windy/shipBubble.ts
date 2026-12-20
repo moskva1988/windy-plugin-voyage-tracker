@@ -28,7 +28,7 @@ export const BUBBLE_CSS = `
 .vt-bub-icon { pointer-events: none; }
 .vt-bub { position: absolute; left: 0; top: 0; pointer-events: none; }
 .vt-bub__box { position: relative; pointer-events: auto; cursor: default; box-sizing: border-box;
-  padding: 3px 24px 3px 7px; border-radius: 7px; background: rgb(18, 24, 32); border: 1px solid rgba(255,255,255,0.7);
+  padding: 3px 42px 3px 7px; border-radius: 7px; background: rgb(18, 24, 32); border: 1px solid rgba(255,255,255,0.7);
   box-shadow: 0 1px 5px rgba(0,0,0,0.55); color: #fff; font: 12px/17px -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   white-space: nowrap; user-select: none; -webkit-user-select: none; }
 .vt-bub__tail { position: absolute; width: 0; height: 0; margin-left: -7px; border: 7px solid transparent; }
@@ -46,14 +46,17 @@ export const BUBBLE_CSS = `
 .vt-bub__arr { display: block; width: 14px; height: 14px; transform-origin: 50% 50%; }
 .vt-bub__arr--none { visibility: hidden; }
 .vt-bub__head { display: flex; align-items: center; gap: 5px; min-height: 17px; }
-.vt-bub__tag { position: absolute; right: 23px; top: 5px; font: bold 10px/13px sans-serif; padding: 0 3px; border-radius: 3px; background: #ff3b30; color: #fff; display: none; }
-.vt-bub--tagged .vt-bub__box { padding-right: 42px; }
+.vt-bub__tag { position: absolute; right: 41px; top: 5px; font: bold 10px/13px sans-serif; padding: 0 3px; border-radius: 3px; background: #ff3b30; color: #fff; display: none; }
+.vt-bub--tagged .vt-bub__box { padding-right: 60px; }
 .vt-bub--tagged .vt-bub__tag { display: inline-block; }
 .vt-bub__tag--dev { background: #ff4fd8; color: #000; }
-.vt-bub__btn { position: absolute; right: 3px; top: 3px; width: 18px; height: 17px; padding: 0; border: 0; border-radius: 3px;
+.vt-bub__btn, .vt-bub__pinb { position: absolute; right: 3px; top: 3px; width: 18px; height: 17px; padding: 0; border: 0; border-radius: 3px;
   background: transparent; color: #fff; cursor: pointer; opacity: 0.85; }
-.vt-bub__btn:hover { background: rgba(255,255,255,0.18); opacity: 1; }
-.vt-bub__btn svg { display: block; margin: 0 auto; transition: transform 0.15s; }
+.vt-bub__pinb { right: 21px; }
+.vt-bub__btn:hover, .vt-bub__pinb:hover { background: rgba(255,255,255,0.18); opacity: 1; }
+.vt-bub__btn svg, .vt-bub__pinb svg { display: block; margin: 0 auto; transition: transform 0.15s; }
+.vt-bub--pinned .vt-bub__pinb { color: #ffb02e; opacity: 1; }
+.vt-bub--pinned .vt-bub__pinb path { fill: currentColor; }
 .vt-bub--open .vt-bub__btn svg { transform: rotate(180deg); }
 .vt-bub__rows { display: none; margin-top: 2px; padding-top: 2px; border-top: 1px solid rgba(255,255,255,0.25); }
 .vt-bub--open .vt-bub__rows { display: block; }
@@ -79,12 +82,14 @@ export const BUBBLE_CSS = `
 `;
 
 const ARROW = `<svg class="vt-bub__arr" viewBox="0 0 14 14"><path d="M7 1 L11.5 8 H8.4 V13 H5.6 V8 H2.5 Z" fill="currentColor" stroke="rgba(0,0,0,0.55)" stroke-width="0.8" stroke-linejoin="round"/></svg>`;
+/** Push pin (outline; filled amber while pinned). */
+const PIN = `<svg width="11" height="11" viewBox="0 0 11 11"><path d="M4 1 H7 L6.6 4.2 L8.6 6.2 H2.4 L4.4 4.2 Z M5.5 6.2 V10.2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
 const CHEVRON = `<svg width="10" height="10" viewBox="0 0 10 10"><path d="M1.5 3.5 L5 7 L8.5 3.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 
 /** Droplet / snowflake (outline when "off", so the scale reads "2 of 3") and a small bolt. */
-const DROP = `<svg class="vt-bub__drop" viewBox="0 0 9 11"><path d="M4.5 0.8 C3.3 2.8 1 5.2 1 7.2 A3.5 3.5 0 0 0 8 7.2 C8 5.2 5.7 2.8 4.5 0.8 Z" fill="currentColor" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg>`;
-const FLAKE = `<svg class="vt-bub__flake" viewBox="0 0 9 11"><path d="M4.5 1.5 V9.5 M1 3.5 L8 7.5 M1 7.5 L8 3.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>`;
-const BOLT = `<svg class="vt-bub__bolt" viewBox="0 0 8 11"><path d="M5 0.5 L1 6.2 H3.8 L2.8 10.5 L7 4.6 H4.2 Z" fill="currentColor"/></svg>`;
+export const DROP = `<svg class="vt-bub__drop" viewBox="0 0 9 11"><path d="M4.5 0.8 C3.3 2.8 1 5.2 1 7.2 A3.5 3.5 0 0 0 8 7.2 C8 5.2 5.7 2.8 4.5 0.8 Z" fill="currentColor" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></svg>`;
+export const FLAKE = `<svg class="vt-bub__flake" viewBox="0 0 9 11"><path d="M4.5 1.5 V9.5 M1 3.5 L8 7.5 M1 7.5 L8 3.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>`;
+export const BOLT = `<svg class="vt-bub__bolt" viewBox="0 0 8 11"><path d="M5 0.5 L1 6.2 H3.8 L2.8 10.5 L7 4.6 H4.2 Z" fill="currentColor"/></svg>`;
 
 const rowHtml = () =>
     `<div class="vt-bub__row"><span class="vt-bub__lbl"></span><span class="vt-bub__val"><span class="vt-bub__grp">${BOLT}<span class="vt-bub__rain">${(DROP + FLAKE).repeat(3)}</span></span></span><span class="vt-bub__sm"></span><span class="vt-bub__dir">${ARROW}</span></div>`;
@@ -125,9 +130,11 @@ export class ShipBubble {
     private size: Size | null = null;
     private place = '';
 
-    constructor(el: HTMLElement, kind: 'plan' | 'dev', onToggle: () => void) {
+    private readonly pinBtn: HTMLButtonElement;
+
+    constructor(el: HTMLElement, kind: 'plan' | 'dev', onToggle: () => void, onPin: () => void = () => {}) {
         this.el = el;
-        el.innerHTML = `<div class="vt-bub__box"><button class="vt-bub__btn" type="button" title="More / less">${CHEVRON}</button><span class="vt-bub__tag${kind === 'dev' ? ' vt-bub__tag--dev' : ''}">${
+        el.innerHTML = `<div class="vt-bub__box"><button class="vt-bub__btn" type="button" title="More / less">${CHEVRON}</button><button class="vt-bub__pinb" type="button" title="Pin to screen">${PIN}</button><span class="vt-bub__tag${kind === 'dev' ? ' vt-bub__tag--dev' : ''}">${
             kind === 'plan' ? 'P' : 'D'
         }</span><div class="vt-bub__head"><div class="vt-bub__grid vt-bub__line">${rowHtml()}</div></div>` +
             `<div class="vt-bub__rows"><div class="vt-bub__nofc">no forecast</div><div class="vt-bub__grid">${rowHtml().repeat(4)}</div></div></div><div class="vt-bub__tail"></div>`;
@@ -170,6 +177,12 @@ export class ShipBubble {
             e.preventDefault();
             e.stopPropagation();
             onToggle();
+        });
+        this.pinBtn = el.querySelector('.vt-bub__pinb') as HTMLButtonElement;
+        this.pinBtn.addEventListener('click', e => {
+            e.preventDefault();
+            e.stopPropagation();
+            onPin();
         });
         // phone layout (windy/phoneLayout.ts marks the page): a tap anywhere on the bubble opens / closes it
         this.box.addEventListener('click', () => {
@@ -261,6 +274,17 @@ export class ShipBubble {
         if (this.el.classList.contains('vt-bub--tagged') !== on) {
             this.el.classList.toggle('vt-bub--tagged', on);
             this.size = null;
+        }
+    }
+
+    /** Pinned to the screen (in the dock: no tail, no placement) or on the ship. */
+    setPinned(on: boolean): void {
+        if (this.el.classList.contains('vt-bub--pinned') !== on) {
+            this.el.classList.toggle('vt-bub--pinned', on);
+            this.pinBtn.title = on ? 'Back to ship' : 'Pin to screen';
+            this.pinBtn.setAttribute('aria-pressed', String(on));
+            this.size = null;
+            this.place = '';
         }
     }
 

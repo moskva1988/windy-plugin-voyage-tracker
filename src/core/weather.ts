@@ -104,6 +104,10 @@ export interface WindCell {
     gustMs?: number;
     /** Rain rate, mm/h (precipitation of the forecast step ÷ its length) */
     rainMmH?: number;
+    /** Mostly snow at the step (same rule as the ship info bubble) */
+    snow?: boolean;
+    /** Thunderstorm icon at the step (same rule as the ship info bubble) */
+    thunder?: boolean;
 }
 
 /** Waves at one place and time: significant height (m), direction FROM, period (s), primary swell. */

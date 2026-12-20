@@ -100,8 +100,14 @@ scripts/coastline.mjs  generates src/core/land110m.generated.ts from Natural Ear
   Times outside the selected model's forecast range are clamped to it, with a note.
 * **Weather** tab: rows every 3/6/12/24 h from max(now, ETD or last report) to the ETA or the
   forecast horizon (max. 60 rows per refresh). Wind from the selected model if it is ECMWF, GFS or
-  ICON (else ECMWF), waves from ECMWF-WAM (GFS-Wave when GFS is selected). Click a row to move the
-  timeline and the map. "Copy table" copies tab-separated text.
+  ICON (else ECMWF), waves from ECMWF-WAM (GFS-Wave when GFS is selected). **Rain** column: the
+  ship info bubble's rating (`rainCell` in `src/core/shipInfo.ts`: droplets + "No rain" / light /
+  moderate / heavy / violent, snow ❄ and thunder ⚡ marks from the same series, mm/h on hover; "—" =
+  no data), from the wind model's `precipAmount` already loaded — no extra request; the chance of rain
+  (%) is not shown there (it would cost 2 more requests per row). The table box has its own height and
+  scrolls both ways: the header row and the Time column stay in view, and a slim scrollbar on top
+  mirrors the bottom one. Click a row to move the timeline and the map. "Copy table" copies
+  tab-separated text (with `Rain mm/h` and `Rain`).
 * **File** tab: paste voyage (clipboard), open a file (any route format below — or drop the file on
   the pane), save / copy voyage JSON, copy voyage link, **Show QR** (see "Voyage QR code"), **Save
   route as RTZ / GPX**, **Copy route as CSV**, new voyage. The voyage is also kept in `localStorage`
@@ -112,7 +118,11 @@ scripts/coastline.mjs  generates src/core/land110m.generated.ts from Natural Ear
   assignment (Lat, Lon, Lat deg/min/sec/N-S, …, Name, Speed, Leg, ignore) with the first 8 rows and
   live re-parsing; "Swap lat/lon" and "Reverse route" toggles; multi-route files get a route picker.
   "Replace route" keeps ETD, default speed and reports unless you tick "Use ETD / leg speeds from
-  the file". Voyage JSON and voyage links replace the whole voyage (after a confirmation).
+  the file". When the voyage has waypoints the preview offers **Replace route** and **Append to
+  route** (adds the file's waypoints after the last one, keeps name, ETD and reports; the ETD and name
+  boxes apply to Replace only; a first point equal to the last waypoint is not repeated —
+  `src/core/append.ts`). Voyage JSON and voyage links load at once into an empty voyage; over a voyage
+  with content a card asks **Replace voyage** / **Append to route** (waypoints only) / **Cancel**.
 * **Deviation** tab (weather deviation): *Start deviation* from the planned position at a time (default:
   the Windy timeline time, never before the latest report) or from a plan waypoint. Add points by
   clicking the map (*Add points on map* — while it is on, Windy's weather picker does not open), by
@@ -259,6 +269,21 @@ picker does not open and "Add points on map" does not add a point. Code: `src/wi
 (DOM, built once, updated in place), `src/windy/shipInfo.ts` (sources), `src/core/shipInfo.ts`
 (formatting, rain rating, arrows, time interpolation, cache key, layout — tested in
 `test/shipInfo.test.ts`); the bubble markers live in `src/windy/mapLayers.ts`.
+
+**Pin** (the pin button next to the arrow; "Pin to screen" / "Back to ship"): the block leaves the
+ship and sits at a fixed place on the screen — no tail, same content, still opens and closes; the ship
+keeps its icon. Drag it with a finger or the mouse (6 px before a press becomes a drag, so taps on its
+buttons still work; the drag does not reach the map); on release it snaps to an edge or corner of the
+free area within 24 px. Two ships: both blocks stacked in one group (P, then D). The place is kept per
+layout (phone portrait, phone landscape, desktop) relative to the free area, and re-applied on resize
+and rotation; pinned yes/no is one setting. First pin: desktop top-left under Windy's search; phone
+bottom-left above the timeline and the time buttons (the top of a phone screen holds Windy's search
+and start-up strip, or app banners). On a phone an open block that does not fit is closed once.
+Hidden while the phone drawer is open. Free area (`src/windy/bubbleDock.ts`): measured — `#search`
+(top, when shown), `#plugin-mobile-calendar` / `.timecode` (phone bottom), `section.mobile-ui` buttons,
+`.vt-m-tab`, `.vt-m-bar` (cut around), the plugin pane's left edge (desktop); constants — desktop top
+70 px without `#search`, desktop bottom 100 px (Windy's desktop timeline, not measured), phone bottom
+100 px without the timeline. Geometry: `src/core/bubblePin.ts` (`test/bubblePin.test.ts`).
 
 **Closed (default)** — one line for the overlay Windy shows, at the ship and the timeline time, read
 from Windy's own interpolator for the rendered layer (`@windy/interpolator`; no request). Refreshed
@@ -419,8 +444,8 @@ https://www.windy.com/plugin/voyage-tracker/<token>
 The plugin's `routerPath` is `/voyage-tracker/:v?` (dev: `/voyage-tracker-dev/:v?`). Windy routes
 `/plugin/<path>` to an **installed** plugin and passes the parsed parameters to `onopen`
 (`{ v: "<token>" }`); for an open plugin it calls `onopen` again with the new parameters. The plugin
-then imports the voyage: without asking when it has no voyage, after a confirmation when it has one
-(the question names the voyage and its points), and without asking when that voyage is already
+then imports the voyage: without asking when it has no voyage, through the Replace voyage / Append to
+route / Cancel card when it has one (the card names the voyage and its points), and without asking when that voyage is already
 loaded (a reload keeps the token in the address bar). A link already used once on a device is not
 offered again by reloads (File → Paste voyage loads it again). On a phone the drawer then slides away
 to show the voyage.

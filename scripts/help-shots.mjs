@@ -334,10 +334,13 @@ if (flags.includes('many')) {
   voyage.waypoints = out;
   delete voyage.deviation; voyage.reports = [];
 }
+// #keep: a reload keeps what the plugin stored (mobile-shots: the pinned block's place)
+const __kept = flags.includes('keep') ? localStorage.getItem('windy-plugin-voyage-tracker/v1') : null;
 localStorage.clear();
 // #empty: no stored voyage (first start); the guide stays closed
 if (flags.includes('empty')) localStorage.setItem('windy-plugin-voyage-tracker/v1', JSON.stringify({ settings: { weatherStepHours: 6, followShip: false, helpSeen: true } }));
 else localStorage.setItem('windy-plugin-voyage-tracker/v1', JSON.stringify({ voyage, settings: { weatherStepHours: 6, followShip: false, helpSeen: !flags.includes('help'), shipInfoOpen: flags.includes('open') } }));
+if (__kept) localStorage.setItem('windy-plugin-voyage-tracker/v1', __kept);
 addEventListener('DOMContentLoaded', () => document.body.classList.add('zoom6'));
 
 // ---------- helpers for the shots ----------
@@ -381,7 +384,7 @@ const SHOTS = {
       { n: 1, rect: rect('.vt__file'), at: 'right' },
       { n: 2, rect: rect(byText('.vt__section button', 'Paste voyage')) },
       { n: 3, rect: union(...$$('.ip > div').slice(0, 3).map(rect)) },
-      { n: 4, rect: rect(byText('.ip button', 'Replace route')) } ] };
+      { n: 4, rect: $$('.ip button').some(b => b.textContent.trim() === 'Append to route') ? union(rect(byText('.ip button', 'Replace route')), rect(byText('.ip button', 'Append to route'))) : rect(byText('.ip button', 'Replace route')) } ] };
   },
   async plan() {
     await tab('Route');
@@ -421,6 +424,9 @@ const SHOTS = {
     await wait(100);
     const rows = $$('.wx tbody tr');
     rows[2].click(); await wait(80);
+    // the table scrolls sideways under the sticky Time column: show the Rain column
+    const sc = $('.wx__scroll'), rh = $$('.wx th').find(h => h.textContent.trim() === 'Rain');
+    sc.scrollLeft = rh.offsetLeft + rh.offsetWidth - sc.clientWidth + 2; sc.dispatchEvent(new Event('scroll')); await wait(80);
     const clip = paneClip(rect('.vt__tabs').y - 6, rect(rows[6]).y + rect(rows[6]).h + 4);
     return { clip, callouts: [
       { n: 1, rect: rect('.wx__bar label') },

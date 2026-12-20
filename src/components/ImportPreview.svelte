@@ -80,24 +80,30 @@
         </details>
     {/if}
 
-    {#if mode === 'replace'}
+    {#if canAppend || mode === 'replace'}
         <div class="ip__opts">
             {#if result.etd !== undefined}
-                <label><input type="checkbox" bind:checked={useEtd} /> Use ETD from the file: {fmt(result.etd)}</label>
+                <label><input type="checkbox" bind:checked={useEtd} /> Use ETD from the file: {fmt(result.etd)}{canAppend ? ' (Replace only)' : ''}</label>
             {/if}
             {#if result.hasSpeeds}
                 <label><input type="checkbox" bind:checked={useSpeeds} /> Use leg speeds from the file</label>
             {/if}
             {#if result.name}
-                <label><input type="checkbox" bind:checked={useName} /> Use the route name "{result.name}"</label>
+                <label><input type="checkbox" bind:checked={useName} /> Use the route name "{result.name}"{canAppend ? ' (Replace only)' : ''}</label>
             {/if}
             {#if hasReports}<div class="ip__hint">Position reports are kept.</div>{/if}
         </div>
     {/if}
     <div class="ip__row">
-        <button class="button button--variant-orange size-xs" disabled={!result.waypoints.length} on:click={apply}>
-            {mode === 'append' ? 'Append waypoints' : 'Replace route'}
-        </button>
+        {#if canAppend}
+            {#each CHOICES as c}
+                <button class="button size-xs" class:button--variant-orange={c.mode === mode} disabled={!result.waypoints.length} on:click={() => apply(c.mode)}>{c.label}</button>
+            {/each}
+        {:else}
+            <button class="button button--variant-orange size-xs" disabled={!result.waypoints.length} on:click={() => apply(mode)}>
+                {mode === 'append' ? 'Append waypoints' : 'Replace route'}
+            </button>
+        {/if}
         <button class="button size-xs" on:click={() => dispatch('cancel')}>Cancel</button>
     </div>
 </div>
@@ -113,7 +119,10 @@
 
     export let outcome: ImportOutcome;
     export let source = '';
+    /** The choice offered first (orange): what the user asked for, e.g. "Append" in the text box */
     export let mode: 'replace' | 'append' = 'replace';
+    /** The voyage has waypoints: offer both Replace route and Append to route */
+    export let canAppend = false;
     export let hasReports = false;
     /** Formats a UTC time for display */
     export let fmt: (ms: number) => string;
@@ -125,8 +134,13 @@
         heuristic: 'recognised heuristically — check the result',
     } as const;
 
+    const CHOICES = [
+        { mode: 'replace', label: 'Replace route' },
+        { mode: 'append', label: 'Append to route' },
+    ] as const;
+
     const dispatch = createEventDispatcher<{
-        apply: { waypoints: Waypoint[]; etd?: number; name?: string };
+        apply: { mode: 'replace' | 'append'; waypoints: Waypoint[]; etd?: number; name?: string };
         cancel: void;
         preview: Waypoint[];
     }>();
@@ -161,15 +175,16 @@
         return `${w.name ? `${w.name} ` : ''}${formatLatLon(w, 1)}`;
     }
 
-    function apply() {
+    function apply(mode: 'replace' | 'append') {
         const waypoints =
-            mode === 'replace' && !useSpeeds
+            !useSpeeds
                 ? result.waypoints.map(w => {
                       const { speedKn: _s, ...rest } = w;
                       return rest;
                   })
                 : result.waypoints;
         dispatch('apply', {
+            mode,
             waypoints,
             ...(mode === 'replace' && useEtd && result.etd !== undefined ? { etd: result.etd } : {}),
             ...(mode === 'replace' && useName && result.name ? { name: result.name } : {}),

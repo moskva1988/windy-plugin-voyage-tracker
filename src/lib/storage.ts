@@ -8,6 +8,8 @@ import { sanitizeSupportState } from '../core/support';
 import type { SupportState } from '../core/support';
 import { sanitizeUsageState } from '../core/usage';
 import type { UsageState } from '../core/usage';
+import { sanitizePlaces } from '../core/bubblePin';
+import type { PinLayout, RelPlace } from '../core/bubblePin';
 
 import { STORAGE_KEY } from './channel';
 
@@ -31,6 +33,10 @@ export interface Settings {
     shipInfo?: boolean;
     /** Ship info bubble expanded (shared by P and D) */
     shipInfoOpen?: boolean;
+    /** Ship info block pinned to the screen instead of following the ship */
+    shipInfoPinned?: boolean;
+    /** Where the pinned block was dropped, per layout (relative to the free area, see core/bubblePin.ts) */
+    shipInfoPlace?: Partial<Record<PinLayout, RelPlace>>;
     /** Phone: step of the time buttons over the map, hours (MAP_STEPS, default 3) */
     mapStepH?: number;
     /** Phone: time buttons over the map while the drawer is hidden (default on) */
@@ -73,6 +79,7 @@ export function loadState(): { voyage: Voyage | null; settings: Settings } {
         if (settings.mapStepH !== undefined && !MAP_STEPS.includes(settings.mapStepH)) {
             settings.mapStepH = undefined;
         }
+        settings.shipInfoPlace = sanitizePlaces(settings.shipInfoPlace);
         settings.update = sanitizeUpdateState(settings.update);
         settings.support = sanitizeSupportState(settings.support);
         return { voyage, settings };
