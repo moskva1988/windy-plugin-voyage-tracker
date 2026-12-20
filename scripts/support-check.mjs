@@ -23,7 +23,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const JSON_TEXT = '{"format":"voyage-tracker","version":1,"name":"Support test","etd":"2026-12-01T00:00:00Z","defaultSpeedKn":12,"waypoints":[{"lat":51.98,"lon":4.05,"name":"Rotterdam","kind":"port"},{"lat":50.10,"lon":-1.00},{"lat":49.90,"lon":-5.50,"name":"Lizard"}],"reports":[{"time":"2026-12-01T18:00:00Z","lat":51.20,"lon":1.70}]}';
 const dir = mkdtempSync(join(tmpdir(), 'vt-support-check-'));
 copyFileSync(PLUGIN, join(dir, 'plugin.js'));
-let js = HARNESS_JS(landRings()).replace('Date.now = () => NOW;', '').split('\n').filter(l => !/^localStorage\./.test(l)).join('\n');
+let js = HARNESS_JS(landRings()).replace('Date.now = () => NOW;', '').split('\n').filter(l => !/\blocalStorage\./.test(l)).join('\n'); // every line of the harness that presets or restores stored state: each case brings its own
 writeFileSync(join(dir, 'harness.js'), js + '\naddEventListener("DOMContentLoaded", drawBase);\n');
 const OLD_VOYAGE = { format: 'voyage-tracker', version: 1, name: 'Old voyage', etd: '2026-12-10T06:00:00Z', defaultSpeedKn: 14, waypoints: [{ lat: 1.2, lon: 103.85, name: 'Singapore', kind: 'port' }, { lat: 22.2, lon: 114.15, name: 'Hong Kong', kind: 'port' }], reports: [] };
 const OLD_UPDATE = { triedAt: Date.now() - 3 * 3600e3, checkedAt: Date.now() - 3 * 3600e3, latest: { version: '0.2.1', installUrl: 'https://windy-plugins.com/18311901/windy-plugin-voyage-tracker/0.2.1/plugin.min.js', released: '2026-12-10', notes: 'Update check in About' } };
