@@ -62,8 +62,8 @@ const CASES = {
 };
 const STEP = {
     closeX: `(async () => { document.querySelector('.vth__x').click(); await T.wait(200); })()`,
-    // over a voyage the plugin asks Replace voyage / Append to route / Cancel (a card, not confirm())
-    paste: `(async () => { await T.tab('File'); await T.click('Paste voyage'); await T.wait(300); if (document.querySelector('.vc')) { await T.click('Replace voyage'); await T.wait(300); } })()`,
+    // over a voyage the plugin asks New voyage / Amend this voyage / Append to route / Cancel (a card, not confirm())
+    paste: `(async () => { await T.tab('File'); await T.click('Paste voyage'); await T.wait(300); if (document.querySelector('.vc')) { await T.click('New voyage'); await T.wait(300); } })()`,
     wait1s: `T.wait(1000)`,
     css: `(() => { const s = document.createElement('style'); s.textContent = '.vts, [role=dialog] { display: none !important; opacity: 0 !important; }'; document.head.appendChild(s); })()`,
     // a host layer in the browser's top layer (above any z-index), not blocking the page

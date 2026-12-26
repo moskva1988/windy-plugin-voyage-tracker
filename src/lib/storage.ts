@@ -10,6 +10,10 @@ import { sanitizeUsageState } from '../core/usage';
 import type { UsageState } from '../core/usage';
 import { sanitizePlaces } from '../core/bubblePin';
 import type { PinLayout, RelPlace } from '../core/bubblePin';
+import { sanitizeSides } from '../core/bubbleSide';
+import type { BubbleSide } from '../core/shipInfo';
+import { sanitizeKeepDays, sanitizeVoyageId } from '../core/voyageLog';
+import type { LogKeepDays } from '../core/voyageLog';
 
 import { STORAGE_KEY } from './channel';
 
@@ -37,6 +41,8 @@ export interface Settings {
     shipInfoPinned?: boolean;
     /** Where the pinned block was dropped, per layout (relative to the free area, see core/bubblePin.ts) */
     shipInfoPlace?: Partial<Record<PinLayout, RelPlace>>;
+    /** Side of the ship the block stands on, per layout (allowed sides and defaults: core/bubbleSide.ts) */
+    shipInfoSide?: Partial<Record<PinLayout, BubbleSide>>;
     /** Phone: step of the time buttons over the map, hours (MAP_STEPS, default 3) */
     mapStepH?: number;
     /** Phone: time buttons over the map while the drawer is hidden (default on) */
@@ -45,6 +51,8 @@ export interface Settings {
     update?: UpdateState;
     /** "Support the author" prompt (see core/support.ts) */
     support?: SupportState;
+    /** Voyage log retention, days (0 = off; undefined = 31, see core/voyageLog.ts) */
+    logKeepDays?: LogKeepDays;
 }
 
 /** Phone: steps offered for the time buttons over the map, hours */
@@ -54,10 +62,12 @@ export const defaultSettings: Settings = { weatherStepHours: 6, followShip: fals
 
 interface Stored {
     voyage?: ExchangeV1;
+    /** Id of the voyage in the voyage log (core/voyageLog.ts); not part of the exchange format */
+    voyageId?: string;
     settings?: Partial<Settings>;
 }
 
-export function loadState(): { voyage: Voyage | null; settings: Settings } {
+export function loadState(): { voyage: Voyage | null; voyageId?: string; settings: Settings } {
     try {
         const raw = localStorage.getItem(STORAGE_KEY);
         if (!raw) {
@@ -80,9 +90,11 @@ export function loadState(): { voyage: Voyage | null; settings: Settings } {
             settings.mapStepH = undefined;
         }
         settings.shipInfoPlace = sanitizePlaces(settings.shipInfoPlace);
+        settings.shipInfoSide = sanitizeSides(settings.shipInfoSide);
         settings.update = sanitizeUpdateState(settings.update);
         settings.support = sanitizeSupportState(settings.support);
-        return { voyage, settings };
+        settings.logKeepDays = sanitizeKeepDays(settings.logKeepDays);
+        return { voyage, voyageId: voyage ? sanitizeVoyageId(s.voyageId) : undefined, settings };
     } catch {
         return { voyage: null, settings: { ...defaultSettings } };
     }
@@ -94,9 +106,9 @@ function padWaypoints(w: ExchangeV1['waypoints'] | undefined): ExchangeV1['waypo
     return list.length >= 2 ? list : [...list, { lat: 0, lon: 0 }, { lat: 0, lon: 0 }];
 }
 
-export function saveState(voyage: Voyage, settings: Settings): void {
+export function saveState(voyage: Voyage, settings: Settings, voyageId?: string): void {
     try {
-        const s: Stored = { voyage: toExchange(voyage), settings };
+        const s: Stored = { voyage: toExchange(voyage), ...(voyageId ? { voyageId } : {}), settings };
         localStorage.setItem(STORAGE_KEY, JSON.stringify(s));
     } catch {
         /* storage full or blocked */

@@ -14,7 +14,7 @@ import { formatLat, formatLon } from './coords';
 import { decodePolyline } from './deeplink';
 import { compareResolved, resolveDeviation, sampleResolved } from './deviation';
 import type { BothRow, DeviationComparison, ResolvedDeviation } from './deviation';
-import { nearestCopy } from './geo';
+import { nearestCopy, unwrapLongitudes } from './geo';
 import type { LatLon } from './geo';
 import { LAND_110M, LAND_110M_FACTOR } from './land110m.generated';
 import { formatDateTime, formatShort, offsetLabel } from './time';
@@ -618,6 +618,42 @@ function northArrow(f: Frame): string {
 }
 
 /**
+ * A plain chart of logged tracks (voyage log report): the same frame, land, graticule, scale bar and
+ * north arrow as the deviation chart; one solid line with small dots per track, squares at `marks`
+ * (position reports). Empty string without points.
+ */
+export function trackChart(tracks: LatLon[][], marks: LatLon[] = []): string {
+    const first = tracks.find(t => t.length)?.[0] ?? marks[0];
+    if (!first) {
+        return '';
+    }
+    const center = first.lon;
+    const lines = tracks.filter(t => t.length).map(t => shiftLine(unwrapLongitudes(t), center));
+    const pts = marks.map(p => ({ lat: p.lat, lon: nearestCopy(p.lon, center) }));
+    const f = makeFrame([...lines.flat(), ...pts], CHART_W, 360, 760);
+    const [gratPath, gratLabels] = graticule(f).split('|');
+    const xy = (p: LatLon) => project(f, p.lat, p.lon);
+    const svg: string[] = [];
+    svg.push(`<svg class="chart" viewBox="0 0 ${f.width + PAD.l + PAD.r} ${(f.height + PAD.t + PAD.b).toFixed(0)}" xmlns="http://www.w3.org/2000/svg" font-family="Arial, Helvetica, sans-serif" font-size="13">`);
+    svg.push(`<defs><clipPath id="logclip"><rect x="0" y="0" width="${f.width}" height="${f.height.toFixed(1)}"/></clipPath></defs>`);
+    svg.push(gratLabels);
+    svg.push(`<g transform="translate(${PAD.l} ${PAD.t})"><g clip-path="url(#logclip)">`);
+    svg.push(`<rect x="0" y="0" width="${f.width}" height="${f.height.toFixed(1)}" class="sea"/>`);
+    svg.push(landPaths(f));
+    svg.push(gratPath);
+    for (const line of lines) {
+        const p = line.map(xy);
+        svg.push(`<path class="trk-log" d="${pathD(p)}"/>`);
+        svg.push(p.map(q => `<circle class="logpt" cx="${q.x.toFixed(1)}" cy="${q.y.toFixed(1)}" r="4.5"/>`).join(''));
+    }
+    svg.push(pts.map(xy).map(q => `<rect class="logrep" x="${(q.x - 5).toFixed(1)}" y="${(q.y - 5).toFixed(1)}" width="10" height="10"/>`).join(''));
+    svg.push(northArrow(f));
+    svg.push(scaleBar(f));
+    svg.push(`</g><rect x="0" y="0" width="${f.width}" height="${f.height.toFixed(1)}" fill="none" stroke="#000" stroke-width="1"/></g></svg>`);
+    return svg.join('');
+}
+
+/**
  * Wind barb at (x, y): staff toward where the wind comes from, starting `r0` from the point;
  * pennant 50 kn, full barb 10 kn, half barb 5 kn; barbs on the clockwise side in the northern
  * hemisphere, the other side in the southern.
@@ -1215,7 +1251,8 @@ export function exposure(d: ReportData): { plan: { wind: Exposure; wave: Exposur
     };
 }
 
-const CSS = `
+/** Report style, shared with the voyage log report (core/logReport.ts). */
+export const CSS = `
 @page { size: A4 portrait; margin: 14mm 12mm 16mm 12mm; }
 @page wide { size: A4 landscape; margin: 12mm 10mm 16mm 10mm; }
 * { box-sizing: border-box; }

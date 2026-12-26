@@ -17,14 +17,22 @@
  * Checks (the run fails on any): drawer from the right, hidden by default with a voyage, never wider
  * than the screen; the tab and the time bar do not overlap Windy's buttons, timeline or time bubble,
  * in portrait and landscape; the time buttons move the timeline (tap = step, long press = 24 h);
- * the ship bubble opens with a tap while the drawer is hidden; QR codes (40 points; 400 points,
- * thinned) decode with jsQR to exactly the voyage link; a voyage link opened in a fresh plugin loads
- * without asking, over another voyage shows the Replace voyage / Append to route / Cancel card (Cancel
- * keeps, Append adds the waypoints), and the same link again asks nothing; the pinned ship info block
+ * the ship bubble opens with a tap while the drawer is hidden; QR codes (40 points: one code; 400
+ * points: several codes, see also scripts/qr-shots.mjs) decode with jsQR to the voyage link; a voyage link opened in a fresh plugin loads
+ * without asking, over another voyage shows the New voyage / Amend this voyage / Append to route / Cancel card
+ * (fits the drawer; Cancel keeps, Append adds the waypoints; picture import-voyage-choice-phone.png), and the same link again asks nothing; the pinned ship info block
  * starts bottom-left in the free area on a phone (portrait and landscape) and top-left on desktop, never
  * over the time buttons, the drawer tab, Windy's buttons or the timeline, follows a drag, keeps its place
  * after a reload, is re-placed on rotation and returns to the ship when unpinned; the weather table has
- * a working top scrollbar, a sticky header row and Time column, a Rain column, and rows still click.
+ * a working top scrollbar, a sticky header row and Time column, a Rain column, and rows still click;
+ * the ship info block has its buttons in one column at the right edge (collapse, side, pin) when
+ * expanded and only the collapse button when collapsed; the side button opens a picker with one arrow
+ * per allowed side (desktop a cross of four, phone portrait up / down, landscape left / right, phone
+ * arrows at least 48 px), the current side highlighted, inside the map view; an arrow puts the block on
+ * exactly that side (also non-adjacent) and closes the picker; the side button again, a press outside,
+ * collapsing, pinning and rotation close it, a tap inside it does not; the side is kept after a reload;
+ * neither the block nor its tail touches the ship symbol; the side button is hidden while pinned
+ * (unpinning returns the block to the chosen side).
  */
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -50,6 +58,7 @@ window.confirm = m => { window.__confirms.push(m); return window.__confirmAnswer
 try { Object.defineProperty(navigator, 'clipboard', { value: { writeText: async t => { window.__copied.push(t); }, readText: async () => '' } }); } catch (e) {}
 window.qrRead = () => { const s = document.querySelector('.qr__code svg'); if (!s) return null;
   return { size: Number(s.getAttribute('viewBox').split(' ')[2]), d: s.querySelector('path').getAttribute('d'), px: s.getBoundingClientRect().width,
+    count: (document.querySelector('.qr__count') || {}).textContent || '',
     facts: [...document.querySelectorAll('.qr__facts span')].map(e => e.textContent), err: (document.querySelector('.qr__err') || {}).textContent || '' }; };
 const box = s => { const e = typeof s === 'string' ? document.querySelector(s) : s; if (!e || e.hidden) return null; const b = e.getBoundingClientRect(); return b.width ? { x: b.left, y: b.top, w: b.width, h: b.height } : null; };
 const hit = (a, b) => !!(a && b && a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h);
@@ -99,6 +108,39 @@ window.wxState = async () => { const top = document.querySelector('.wx__top'), s
   const ts0 = W.store.get('timestamp'); first.parentElement.click(); await new Promise(r => setTimeout(r, 120));
   out.rowClick = W.store.get('timestamp') !== ts0 || first.parentElement.classList.contains('sel');
   sc.scrollTop = 0; sc.scrollLeft = 0; return out; };
+// the ship info block on the map (or in the dock when pinned): where it stands, its buttons, what touches the ship symbol
+window.bubState = () => { const el = document.querySelector('.vt-dock .vt-bub') || document.querySelector('.vt-bub-icon .vt-bub'); if (!el) return null;
+  const vis = e => { if (!e) return null; for (let n = e; n && n !== document.body; n = n.parentElement) { const cs = getComputedStyle(n); if (cs.display === 'none' || cs.visibility === 'hidden') return null; }
+    const b = e.getBoundingClientRect(); return b.width && b.height ? { x: b.left, y: b.top, w: b.width, h: b.height } : null; };
+  const cls = ['up', 'down', 'left', 'right'].find(c => el.classList.contains('vt-bub--' + c));
+  const pinned = !!el.closest('.vt-dock');
+  const t = pinned ? null : vis(el.querySelector('.vt-bub__tail'));
+  // the visible half of the tail (a CSS border triangle in a 14 px box)
+  const tail = t && (cls === 'up' ? { ...t, h: 7 } : cls === 'down' ? { ...t, y: t.y + 7, h: 7 } : cls === 'left' ? { ...t, w: 7 } : { ...t, x: t.x + 7, w: 7 });
+  const boxR = vis(el.querySelector('.vt-bub__box')), ship = box('.vt-ship');
+  const st = JSON.parse(localStorage.getItem('windy-plugin-voyage-tracker/v1') || '{}').settings || {};
+  return { side: el.dataset.side, at: { up: 'top', down: 'bottom', left: 'left', right: 'right' }[cls], open: el.classList.contains('vt-bub--open'), pinned, box: boxR, tail, ship,
+    btns: { chev: vis(el.querySelector('.vt-bub__btn')), side: vis(el.querySelector('.vt-bub__sideb')), pin: vis(el.querySelector('.vt-bub__pinb')) },
+    sideTitle: el.querySelector('.vt-bub__sideb').title, overShip: pinned ? [] : [hit(boxR, ship) && 'block', hit(tail, ship) && 'tail'].filter(Boolean), stored: st.shipInfoSide || null }; };
+// the side picker of the block on the map: its arrows and the map view it must stay in
+window.pickState = () => { const p = document.querySelector('.vt-bub-icon .vt-bub__pick'); if (!p) return null;
+  const r = p.getBoundingClientRect(), m = document.getElementById('map').getBoundingClientRect(), pane = document.querySelector('.vt');
+  const view = { left: Math.max(0, m.left), top: Math.max(0, m.top), right: Math.min(innerWidth, m.right), bottom: Math.min(innerHeight, m.bottom) };
+  const pr = pane && pane.getBoundingClientRect();
+  if (!document.documentElement.classList.contains('vt-phone') && pr && pr.width > 0 && pr.left > innerWidth / 3) view.right = Math.min(view.right, pr.left);
+  const sb = document.querySelector('.vt-bub-icon .vt-bub__sideb').getBoundingClientRect(), sy = sb.top + sb.height / 2;
+  // attached to its button: level with it, and touching it on the right or on the left (12 px at most between them)
+  const gap = Math.min(Math.abs(r.left - sb.right), Math.abs(sb.left - r.right));
+  return { attached: sy >= r.top - 2 && sy <= r.bottom + 2 && gap <= 12, gap, btn: { x: sb.left, y: sb.top, w: sb.width, h: sb.height },
+    box: { x: r.left, y: r.top, w: r.width, h: r.height }, view,
+    inside: r.left >= view.left && r.top >= view.top && r.right <= view.right && r.bottom <= view.bottom,
+    arrows: [...p.querySelectorAll('.vt-bub__arw')].map(b => { const q = b.getBoundingClientRect(); return { side: b.dataset.side, title: b.title, on: b.classList.contains('vt-bub__arw--on'), x: q.left, y: q.top, w: q.width, h: q.height }; }) }; };
+window.tipState = () => { const t = document.querySelector('.vt-bub-icon .vt-bub__tip'); if (!t) return null;
+  const r = t.getBoundingClientRect(), a = document.querySelector('.vt-bub-icon .vt-bub__seabox--on').getBoundingClientRect(), m = document.getElementById('map').getBoundingClientRect();
+  const view = { left: Math.max(0, m.left), top: Math.max(0, m.top), right: Math.min(innerWidth, m.right), bottom: Math.min(innerHeight, m.bottom) };
+  return { text: t.textContent, font: parseFloat(getComputedStyle(t).fontSize), box: { x: r.left, y: r.top, w: r.width, h: r.height }, anchor: { x: a.left, y: a.top, w: a.width, h: a.height },
+    inside: r.left >= view.left && r.top >= view.top && r.right <= view.right && r.bottom <= view.bottom,
+    gapY: Math.min(Math.abs(r.top - a.bottom), Math.abs(a.top - r.bottom)), overX: r.left < a.right && r.right > a.left }; };
 window.tapTab = () => { const t = document.querySelector('.vt-m-tab'); t.dispatchEvent(new PointerEvent('pointerdown', { clientX: 5, bubbles: true })); t.dispatchEvent(new PointerEvent('pointerup', { clientX: 5, bubbles: true })); };
 window.press = async (label, ms) => { const b = [...document.querySelectorAll('.vt-m-bar button')].find(x => x.textContent === label); if (!b) throw new Error('no map button ' + label);
   b.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); await new Promise(r => setTimeout(r, ms)); b.dispatchEvent(new PointerEvent('pointerup', { bubbles: true })); b.click(); };
@@ -107,7 +149,7 @@ window.press = async (label, ms) => { const b = [...document.querySelectorAll('.
 function desktopHtml() {
     return `<!doctype html><html><head><meta charset="utf-8"><style>${HARNESS_CSS}</style>
 <script src="harness.js"></script></head><body>
-<div id="map"><div id="mapinner"><svg id="mapsvg" width="820" height="3000"></svg><div id="markers"></div></div></div>
+<div id="map"><div id="mapinner"><svg id="mapsvg" width="820" height="3000"></svg><div id="markers" class="leaflet-container"></div></div></div>
 <div id="pane"><div id="app"></div></div><div id="callouts"></div>
 <script type="module">
 import Plugin from './plugin.js';
@@ -300,6 +342,326 @@ async function main() {
         }
         log('rotated to portrait without reload: drawer', JSON.stringify(s.drawer));
 
+        // ---------- ship info block: one button column (collapse / side / pin) and the side picker ----------
+        const bub = () => cdp.eval('bubState()');
+        const pick = () => cdp.eval('pickState()');
+        const waitRows = async () => {
+            for (let i = 0; i < 40 && (await cdp.eval(`!!document.querySelector('.vt-bub--stale')`)); i++) {
+                await sleep(100);
+            }
+            await sleep(250);
+        };
+        const bubOk = (b, where) => {
+            if (!b || !b.box) {
+                fail(`${where}: no ship info block`);
+            }
+            if (b.overShip.length) {
+                fail(`${where}: ${b.overShip.join(' and ')} over the ship symbol (${JSON.stringify(b)})`);
+            }
+        };
+        const columnOk = (b, where) => {
+            const { chev, side, pin } = b.btns;
+            if (!b.open || !chev || !side || !pin) {
+                fail(`${where}: expanded block without all three buttons (${JSON.stringify(b.btns)})`);
+            }
+            const cx = r => r.x + r.w / 2;
+            if (Math.abs(cx(chev) - cx(side)) > 1 || Math.abs(cx(side) - cx(pin)) > 1 || !(chev.y + chev.h <= side.y + 0.5 && side.y + side.h <= pin.y + 0.5)) {
+                fail(`${where}: buttons not in one column, collapse / side / pin (${JSON.stringify(b.btns)})`);
+            }
+            if ([chev, side, pin].some(r => r.x < b.box.x || r.x + r.w > b.box.x + b.box.w + 0.5 || r.y < b.box.y - 1.5 || r.y + r.h > b.box.y + b.box.h + 0.5)) {
+                fail(`${where}: a button sticks out of the block (${JSON.stringify({ box: b.box, btns: b.btns })})`);
+            }
+            if (b.sideTitle !== 'Side') {
+                fail(`${where}: side button title "${b.sideTitle}"`);
+            }
+        };
+        const collapsedOk = (b, where) => {
+            if (b.open || !b.btns.chev || b.btns.side || b.btns.pin) {
+                fail(`${where}: the collapsed block shows more than the collapse button (${JSON.stringify(b.btns)})`);
+            }
+        };
+        const atOk = (b, want, where) => {
+            if (b.side !== want || b.at !== want) {
+                fail(`${where}: expected the block on the ${want} side, got chosen ${b.side}, placed ${b.at}`);
+            }
+        };
+        const TITLES = { top: 'Top', right: 'Right', bottom: 'Bottom', left: 'Left' };
+        const cx = r => r.x + r.w / 2;
+        const cy = r => r.y + r.h / 2;
+        /** Opens the picker with the side button and checks its arrows (allowed sides, layout, highlight, size, inside the view). */
+        const openPick = async (allowed, current, where, minSize = 0) => {
+            await cdp.eval(`document.querySelector('.vt-bub-icon .vt-bub__sideb').click()`);
+            await sleep(200);
+            const p = await pick();
+            if (!p) {
+                fail(`${where}: the side button did not open the picker`);
+            }
+            const sides = p.arrows.map(a => a.side);
+            if (sides.length !== allowed.length || allowed.some(x => !sides.includes(x))) {
+                fail(`${where}: picker offers ${sides.join(', ')}, allowed ${allowed.join(', ')}`);
+            }
+            if (p.arrows.some(a => a.title !== TITLES[a.side])) {
+                fail(`${where}: arrow titles ${p.arrows.map(a => a.title).join(', ')}`);
+            }
+            const on = p.arrows.filter(a => a.on).map(a => a.side);
+            if (on.length !== 1 || on[0] !== current) {
+                fail(`${where}: highlighted ${on.join(', ') || 'nothing'}, current side ${current}`);
+            }
+            if (!p.inside) {
+                fail(`${where}: the picker sticks out of the map view (${JSON.stringify({ box: p.box, view: p.view })})`);
+            }
+            if (!p.attached) {
+                fail(`${where}: the picker is not next to its button (${JSON.stringify({ box: p.box, btn: p.btn, gap: p.gap })})`);
+            }
+            if (p.arrows.some(a => a.w < minSize || a.h < minSize)) {
+                fail(`${where}: arrows smaller than ${minSize} px (${p.arrows.map(a => `${a.w}×${a.h}`).join(', ')})`);
+            }
+            const A = Object.fromEntries(p.arrows.map(a => [a.side, a]));
+            const near = (a, b) => Math.abs(a - b) <= 1;
+            if (allowed.length === 4) {
+                const cross = near(cx(A.top), cx(A.bottom)) && near(cy(A.left), cy(A.right)) && A.top.y + A.top.h <= A.left.y + 0.5 && A.left.y + A.left.h <= A.bottom.y + 0.5 &&
+                    A.left.x + A.left.w <= A.top.x + 0.5 && A.top.x + A.top.w <= A.right.x + 0.5 && near(cy(A.left), (cy(A.top) + cy(A.bottom)) / 2);
+                if (!cross) {
+                    fail(`${where}: desktop arrows not in a cross (${JSON.stringify(A)})`);
+                }
+            } else if (allowed.includes('top')) {
+                if (!near(cx(A.top), cx(A.bottom)) || A.top.y + A.top.h > A.bottom.y) {
+                    fail(`${where}: up / down not one above the other`);
+                }
+            } else if (!near(cy(A.left), cy(A.right)) || A.left.x + A.left.w > A.right.x) {
+                fail(`${where}: left / right not side by side`);
+            }
+            return p;
+        };
+        /** Presses one arrow: the picker closes and the block stands on exactly that side. */
+        const choose = async (side, where) => {
+            await cdp.eval(`document.querySelector('.vt-bub-icon .vt-bub__arw[data-side="${side}"]').click()`);
+            await sleep(250);
+            if (await pick()) {
+                fail(`${where}: the picker stayed open after choosing ${side}`);
+            }
+            const b = await bub();
+            bubOk(b, `${where}, ${side}`);
+            atOk(b, side, `${where}, chose ${side}`);
+            return b;
+        };
+        const closedOk = async (how, where) => {
+            if (await pick()) {
+                fail(`${where}: ${how} did not close the picker`);
+            }
+        };
+        /** Picture around the ship, the block and the open picker, at 2× so the icons read. */
+        const shotBub = async (name, b, p = null, pad = 40) => {
+            const rs = [b.box, b.ship, b.tail, p?.box].filter(Boolean);
+            const vw = await cdp.eval('innerWidth');
+            const vh = await cdp.eval('innerHeight');
+            const x0 = Math.max(0, Math.floor(Math.min(...rs.map(r => r.x)) - pad));
+            const y0 = Math.max(0, Math.floor(Math.min(...rs.map(r => r.y)) - pad));
+            const x1 = Math.min(vw, Math.ceil(Math.max(...rs.map(r => r.x + r.w)) + pad));
+            const y1 = Math.min(vh, Math.ceil(Math.max(...rs.map(r => r.y + r.h)) + pad));
+            const shot = await cdp.send('Page.captureScreenshot', { format: 'png', clip: { x: x0, y: y0, width: x1 - x0, height: y1 - y0, scale: 2 } });
+            writeFileSync(join(PREVIEW, name), Buffer.from(shot.data, 'base64'));
+            log(name);
+        };
+        /**
+         * The "today" mark after the sea temperature: the pointer over it shows the note (the value is today's, there is no
+         * forecast for the selected date), a press keeps it open, a press elsewhere closes it; it never collapses the block.
+         */
+        const noteCheck = async (where, minFont, shot) => {
+            const T = `document.querySelector('.vt-bub-icon .vt-bub__today--on')`;
+            const tipOf = () => cdp.eval('tipState()');
+            if (!(await cdp.eval(`!!${T}`))) {
+                fail(`${where}: no "today" mark after the sea temperature`);
+            }
+            if (await tipOf()) {
+                fail(`${where}: the note is open before the mark was touched`);
+            }
+            await cdp.eval(`${T}.dispatchEvent(new MouseEvent('mouseenter'))`);
+            await sleep(120);
+            let t = await tipOf();
+            if (!t || !/^Sea temperature today, \d{1,2} [A-Z][a-z]{2}\./.test(t.text) || !t.text.includes('No forecast for the selected date')) {
+                fail(`${where}: the pointer over the mark shows no note, or not the expected text (${JSON.stringify(t)})`);
+            }
+            if (!t.inside || !t.overX || t.gapY > 10 || t.font < minFont) {
+                fail(`${where}: the note is not next to the sea value, sticks out of the view or is too small (${JSON.stringify(t)})`);
+            }
+            await cdp.eval(`${T}.dispatchEvent(new MouseEvent('mouseleave'))`);
+            await sleep(120);
+            if (await tipOf()) {
+                fail(`${where}: the note stays after the pointer left the mark`);
+            }
+            await cdp.eval(`${T}.click()`);
+            await sleep(120);
+            await cdp.eval(`${T}.dispatchEvent(new MouseEvent('mouseleave'))`);
+            await sleep(120);
+            t = await tipOf();
+            const b = await bub();
+            if (!t || !b.open) {
+                fail(`${where}: a press on the mark does not keep the note open, or it collapsed the block (${JSON.stringify({ note: !!t, open: b.open })})`);
+            }
+            if (shot) {
+                await shotBub(shot, b, t);
+            }
+            await cdp.eval(`document.getElementById('map').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))`);
+            await sleep(120);
+            if (await tipOf()) {
+                fail(`${where}: a press elsewhere does not close the note`);
+            }
+            return t.text.split('\n')[0];
+        };
+        const sidesLog = [];
+        const D4 = ['top', 'right', 'bottom', 'left'];
+        // desktop: the picker offers all four sides in a cross; an arrow puts the block on that side at once
+        await setSize(cdp, 1280, 1000, false);
+        await page('desktop.html', 'open,nodev');
+        await waitRows();
+        let bs = await bub();
+        bubOk(bs, 'desktop, top');
+        columnOk(bs, 'desktop, top');
+        atOk(bs, 'top', 'desktop default');
+        if (await pick()) {
+            fail('desktop: picker open before the side button was pressed');
+        }
+        await shotBub('ship-bubble-side-top.png', bs);
+        sidesLog.push(`note: ${await noteCheck('desktop note', 12, 'ship-bubble-sea-note.png')}`);
+        let pk = await openPick(D4, 'top', 'desktop picker');
+        await shotBub('ship-bubble-side-picker-desktop.png', bs, pk);
+        // not the next side: top → left directly
+        bs = await choose('left', 'desktop');
+        columnOk(bs, 'desktop, left');
+        sidesLog.push('desktop top → left (direct)');
+        await shotBub('ship-bubble-side-left.png', bs);
+        await openPick(D4, 'left', 'desktop picker on left');
+        bs = await choose('right', 'desktop');
+        await shotBub('ship-bubble-side-right.png', bs);
+        await openPick(D4, 'right', 'desktop picker on right');
+        bs = await choose('bottom', 'desktop');
+        await shotBub('ship-bubble-side-bottom.png', bs);
+        sidesLog.push('→ right → bottom');
+        // closing: the side button again, a press outside, collapsing
+        await openPick(D4, 'bottom', 'desktop picker on bottom');
+        await cdp.eval(`document.querySelector('.vt-bub-icon .vt-bub__sideb').click()`);
+        await sleep(200);
+        await closedOk('the side button pressed again', 'desktop');
+        await openPick(D4, 'bottom', 'desktop picker, again');
+        await cdp.eval(`(() => { const t = document.getElementById('mapsvg'); t.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: 30, clientY: 30 })); t.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: 30, clientY: 30 })); t.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 30, clientY: 30 })); })()`);
+        await sleep(200);
+        await closedOk('a press outside', 'desktop');
+        if ((await bub()).at !== 'bottom') {
+            fail('desktop: the outside press moved the block');
+        }
+        // a click on the picker itself (between the arrows) closes nothing and changes nothing
+        await openPick(D4, 'bottom', 'desktop picker, inside click');
+        await cdp.eval(`document.querySelector('.vt-bub-icon .vt-bub__pick').click()`);
+        await sleep(200);
+        bs = await bub();
+        if (!(await pick()) || !bs.open || bs.at !== 'bottom') {
+            fail('desktop: a click inside the picker closed it, collapsed the block or moved it');
+        }
+        await cdp.eval(`document.querySelector('.vt-bub-icon .vt-bub__btn').click()`);
+        await sleep(250);
+        await closedOk('collapsing the block', 'desktop');
+        await cdp.eval(`document.querySelector('.vt-bub-icon .vt-bub__btn').click()`);
+        await sleep(250);
+        sidesLog.push('closes on: side button, outside press, collapse');
+        await sleep(600); // saved 400 ms after the change
+        await page('desktop.html', 'open,nodev,keep');
+        await waitRows();
+        bs = await bub();
+        atOk(bs, 'bottom', 'desktop, after a reload');
+        if (bs.stored?.desktop !== 'bottom') {
+            fail(`desktop: side not stored (${JSON.stringify(bs.stored)})`);
+        }
+        await openPick(D4, 'bottom', 'desktop picker after reload');
+        bs = await choose('top', 'desktop after reload');
+        sidesLog.push('bottom kept after reload → top');
+        // collapsed: only the collapse button
+        await cdp.eval(`document.querySelector('.vt-bub-icon .vt-bub__btn').click()`);
+        await sleep(250);
+        bs = await bub();
+        collapsedOk(bs, 'desktop collapsed');
+        bubOk(bs, 'desktop collapsed');
+        await shotBub('ship-bubble-side-collapsed.png', bs);
+        // pinned: the picker closes, no side button; unpinned: back on the chosen side
+        await cdp.eval(`document.querySelector('.vt-bub-icon .vt-bub__btn').click()`);
+        await sleep(250);
+        await openPick(D4, 'top', 'desktop picker before pin');
+        await choose('right', 'desktop before pin');
+        await openPick(D4, 'right', 'desktop picker, then pin');
+        await cdp.eval(`document.querySelector('.vt-bub-icon .vt-bub__pinb').click()`);
+        await sleep(400);
+        bs = await bub();
+        if (!bs.pinned || bs.btns.side || !bs.btns.chev || !bs.btns.pin || (await cdp.eval(`!!document.querySelector('.vt-bub__pick')`))) {
+            fail(`pinned: the side button or the picker is visible, or collapse / pin missing (${JSON.stringify(bs.btns)})`);
+        }
+        if (!(bs.btns.chev.y + bs.btns.chev.h <= bs.btns.pin.y) || Math.abs(bs.btns.chev.x - bs.btns.pin.x) > 1) {
+            fail('pinned: collapse and pin not in one column');
+        }
+        await cdp.eval(`document.querySelector('.vt-dock .vt-bub__pinb').click()`);
+        await sleep(400);
+        bs = await bub();
+        bubOk(bs, 'unpinned');
+        atOk(bs, 'right', 'unpinned');
+        sidesLog.push(`pinned: no side button, picker closed; unpinned → ${bs.at}`);
+        // phone portrait: up / down only, big arrows
+        await setSize(cdp, 390, 844, true);
+        await page('phone.html', 'nodev');
+        bs = await bub();
+        collapsedOk(bs, 'portrait collapsed');
+        await cdp.eval(`document.querySelector('.vt-bub-icon .vt-bub__btn').click()`);
+        await waitRows();
+        bs = await bub();
+        bubOk(bs, 'portrait, top');
+        columnOk(bs, 'portrait, top');
+        atOk(bs, 'top', 'portrait default');
+        await shotBub('ship-bubble-side-phone-portrait-top.png', bs);
+        await noteCheck('portrait note', 14, 'ship-bubble-sea-note-phone.png');
+        pk = await openPick(['top', 'bottom'], 'top', 'portrait picker', 48);
+        // a tap on the picker (between the arrows) must not close the block (on a phone a tap on the block toggles it)
+        await cdp.eval(`document.querySelector('.vt-bub-icon .vt-bub__pick').click()`);
+        await sleep(200);
+        if (!(await pick()) || !(await bub()).open) {
+            fail('portrait: a tap inside the picker closed it or collapsed the block');
+        }
+        await shotBub('ship-bubble-side-picker-phone-portrait.png', bs, pk);
+        const portraitArrows = pk.arrows.map(a => `${a.side} ${a.w}×${a.h}`).join(', ');
+        bs = await choose('bottom', 'portrait');
+        columnOk(bs, 'portrait, bottom');
+        await shotBub('ship-bubble-side-phone-portrait-bottom.png', bs);
+        sidesLog.push(`portrait picker: ${portraitArrows}; top → bottom`);
+        // rotating with the picker open: it closes, the block takes a landscape side
+        await openPick(['top', 'bottom'], 'bottom', 'portrait picker before rotation', 48);
+        await setSize(cdp, 844, 390, true);
+        await sleep(500);
+        bs = await bub();
+        if (await pick()) {
+            fail('rotation did not close the picker');
+        }
+        if (bs.at !== 'left' && bs.at !== 'right') {
+            fail(`rotated to landscape: block on the ${bs.at} side`);
+        }
+        sidesLog.push(`rotated with the picker open → closed, block ${bs.at}`);
+        // phone landscape: left / right only, big arrows
+        await page('phone.html', 'nodev');
+        await cdp.eval('zoomTo(96, 124, 19.5)'); // the ship in the middle of the low window, clear of Windy's timeline
+        await sleep(200);
+        await cdp.eval(`document.querySelector('.vt-bub-icon .vt-bub__btn').click()`);
+        await waitRows();
+        bs = await bub();
+        bubOk(bs, 'landscape, right');
+        columnOk(bs, 'landscape, right');
+        atOk(bs, 'right', 'landscape default');
+        await shotBub('ship-bubble-side-phone-landscape-right.png', bs);
+        pk = await openPick(['left', 'right'], 'right', 'landscape picker', 48);
+        await shotBub('ship-bubble-side-picker-phone-landscape.png', bs, pk);
+        const landArrows = pk.arrows.map(a => `${a.side} ${a.w}×${a.h}`).join(', ');
+        bs = await choose('left', 'landscape');
+        columnOk(bs, 'landscape, left');
+        await shotBub('ship-bubble-side-phone-landscape-left.png', bs);
+        sidesLog.push(`landscape picker: ${landArrows}; right → left`);
+        log('ship info side:', sidesLog.join(' · '));
+        geometry.bubbleSide = sidesLog;
+
         // ---------- pinned ship info block ----------
         const dockOk = (d, where) => {
             if (!d.pinned || !d.inside || d.overlaps.length) {
@@ -308,6 +670,9 @@ async function main() {
         };
         await setSize(cdp, 390, 844, true);
         await page('phone.html', 'nodev');
+        if (await cdp.eval(`getComputedStyle(document.querySelector('.vt-bub__pinb')).display !== 'none'`)) {
+            fail('collapsed block shows the pin button');
+        }
         await cdp.eval(`document.querySelector('.vt-bub__pinb').click()`);
         await sleep(500);
         let d = await cdp.eval('dockState()');
@@ -408,12 +773,23 @@ async function main() {
         await page('phone.html', 'nodev', true);
         await cdp.eval(`window.__app.onopen({ v: ${JSON.stringify(token)} })`);
         await sleep(900);
-        const card = await cdp.eval(`(() => { const c = document.querySelector('.vc'); return c ? { text: c.textContent.replace(/\\s+/g, ' ').trim(), buttons: [...c.querySelectorAll('button')].map(b => b.textContent.trim()) } : null; })()`);
+        const card = await cdp.eval(`(() => { const c = document.querySelector('.vc'); if (!c) return null; const r = c.getBoundingClientRect();
+          const out = [...c.querySelectorAll('button')].filter(b => { const q = b.getBoundingClientRect(); return q.right > r.right + 0.5 || q.left < r.left - 0.5; }).length;
+          c.scrollIntoView({ block: 'center' });
+          return { text: c.textContent.replace(/\\s+/g, ' ').trim(), buttons: [...c.querySelectorAll('button')].map(b => b.textContent.trim()), outside: out, overflow: c.scrollWidth > c.clientWidth + 1 }; })()`);
+        await sleep(200);
+        {
+            const b = await cdp.eval(`(() => { const r = document.querySelector('.vc').getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })()`);
+            await png('import-voyage-choice-phone.png', { x: Math.max(0, Math.round(b.x - 10)), y: Math.max(0, Math.round(b.y - 60)), width: Math.round(Math.min(390, b.w + 20)), height: Math.round(Math.min(b.h + 120, 844 - Math.max(0, b.y - 60))) });
+        }
+        if (card && (card.outside || card.overflow)) {
+            fail(`phone: the voyage choice card does not fit the drawer: ${JSON.stringify(card)}`);
+        }
         await cdp.eval(`byText('.vc button', 'Cancel').click()`);
         await sleep(900);
         const kept = await cdp.eval(`JSON.parse(localStorage.getItem('windy-plugin-voyage-tracker/v1')).voyage.waypoints.length`);
         log('link over another voyage:', JSON.stringify(card), '· Cancel → waypoints kept', kept);
-        if (!card || !/40 waypoints/.test(card.text) || card.buttons.join('|') !== 'Replace voyage|Append to route|Cancel' || kept !== 8) {
+        if (!card || !/40 waypoints/.test(card.text) || card.buttons.join('|') !== 'New voyage|Amend this voyage|Append to route|Cancel' || kept !== 8) {
             fail('link over another voyage: no choice card, or replaced although cancelled');
         }
         await page('phone.html', 'nodev', true);
@@ -457,13 +833,32 @@ async function main() {
         await sleep(1500);
         const d400 = await cdp.eval('qrRead()');
         const text400 = d400 && decodeQr(d400);
-        log('QR 400 points (desktop):', d400?.facts.join(' · '), `${d400?.px}px for ${d400?.size} modules`);
-        if (!text400 || !text400.startsWith(LINK_BASE) || !/^400 → \d+ points$/.test(d400.facts[0])) {
-            fail('QR 400 points: not thinned or not decodable');
+        log('QR 400 points (desktop):', d400?.count, '·', d400?.facts.join(' · '), `${d400?.px}px for ${d400?.size} modules`);
+        if (!text400 || !text400.startsWith(LINK_BASE) || !/^Code 1 of \d+$/.test(d400.count) || !/^WP 1–\d+ · \d+ points$/.test(d400.facts[0])) {
+            fail('QR 400 points: not in several codes or not decodable');
         }
         r = await cdp.eval(`(() => { const b = document.querySelector('.qr').getBoundingClientRect(); return { y: b.y, h: b.height }; })()`);
-        await png('qr-thinned.png', { x: 820, y: Math.max(0, Math.round(r.y - 140)), width: 460, height: Math.round(r.h + 160) });
-        writeFileSync(join(PREVIEW, 'mobile-checks.json'), JSON.stringify({ geometry, link40, qr400: { link: text400, facts: d400.facts } }, null, 2));
+        await png('qr-400.png', { x: 820, y: Math.max(0, Math.round(r.y - 140)), width: 460, height: Math.round(r.h + 160) });
+        // ---------- voyage log: the background recorder writes 3-hourly records to IndexedDB ----------
+        await setSize(cdp, 1280, 1000, false);
+        await page('desktop.html', 'nodev');
+        const readLog = `new Promise(res => { const q = indexedDB.open('windy-plugin-voyage-tracker/v1:log'); q.onerror = () => res(null);
+  q.onsuccess = () => { const db = q.result; if (!db.objectStoreNames.contains('records')) { db.close(); return res([]); }
+    const g = db.transaction('records').objectStore('records').getAll(); g.onsuccess = () => { db.close(); res(g.result); }; g.onerror = () => { db.close(); res(null); }; }; })`;
+        let logRecs = [];
+        for (let i = 0; i < 40 && logRecs.length < 4; i++) {
+            await sleep(250);
+            // records of the current log voyage (its id is kept with the voyage in localStorage)
+            const vid = await cdp.eval(`(() => { try { return JSON.parse(localStorage.getItem('windy-plugin-voyage-tracker/v1')).voyageId || ''; } catch (e) { return ''; } })()`);
+            logRecs = ((await cdp.eval(readLog)) || []).filter(r => vid && r.v === vid);
+        }
+        log(`voyage log: ${logRecs.length} records, ${logRecs.map(r => new Date(r.t).toISOString().slice(5, 16)).join(' ')}; one record ${JSON.stringify(logRecs[0] || {}).length} bytes as JSON`);
+        // harness clock 2027-08-13 14:00 UTC, forecast from 02:00 → slots 03, 06, 09, 12 UTC
+        const okLog = logRecs.length === 4 && logRecs.every(r => r.w && typeof r.w.ms === 'number' && r.wv && typeof r.wv.h === 'number' && typeof r.airK === 'number' && typeof r.seaK === 'number');
+        if (!okLog) {
+            fail(`voyage log: expected 4 records with wind, waves, air and sea temperature, got ${JSON.stringify(logRecs)}`);
+        }
+        writeFileSync(join(PREVIEW, 'mobile-checks.json'), JSON.stringify({ geometry, link40, qr400: { link: text400, facts: d400.facts }, voyageLog: logRecs[logRecs.length - 1] }, null, 2));
 
         // ---------- review only: every tab of the portrait drawer at full content height ----------
         if (process.env.MS_REVIEW) {

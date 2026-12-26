@@ -12,6 +12,7 @@
  * is asked first (it also returns wind, gust and precipitation); the wind model only when the
  * wave model has no wind or rain there. The chance of rain compares ECMWF, GFS and ICON at the
  * ship (the wave model's series counts for its air model), so a stop costs up to 3 requests.
+ * The Temp row (air + sea) comes from those same loaded answers: no request of its own.
  */
 import bcast from '@windy/broadcast';
 import * as interpolatorModule from '@windy/interpolator';
@@ -27,14 +28,15 @@ import {
     precipMarks,
     rainChance,
     rainSamples,
+    shipTemps,
     wxFromRows,
     wxFromSeries,
 } from '../core/shipInfo';
-import type { BubbleRow, LoadedWxRow, ShipWx, WxSeries } from '../core/shipInfo';
+import type { BubbleRow, LoadedWxRow, ShipWx, TempSource, WxSeries } from '../core/shipInfo';
 import type { LatLon } from '../core/geo';
 import type { VoyageLayers, ShipKind } from './mapLayers';
 import { forecastRange } from './timeline';
-import { cachedSeries, isCached, loadSeries } from './weatherFetch';
+import { cachedSeries, cachedSst, isCached, loadSeries } from './weatherFetch';
 
 /** Point-forecast cache grid for the bubble, degrees */
 export const BUBBLE_GRID = 0.1;
@@ -88,6 +90,11 @@ export interface ShipInfoInput {
     stepHours: number;
     windModel: string;
     waveModel: string;
+    /**
+     * A logged moment (voyage log, Log tab): the plan ship stands at the logged position (`plan`),
+     * its block shows these values and "Log <time>" in place of the layer line; no requests.
+     */
+    logged?: { wx: ShipWx | null; time: string } | null;
 }
 
 const KINDS: ShipKind[] = ['plan', 'dev'];
@@ -131,6 +138,7 @@ export class ShipInfo {
 
     update(inp: ShipInfoInput): void {
         this.inp = inp;
+        this.layers.bubble('plan')?.setLogged(!!inp.logged);
         if (!this.on) {
             clearTimeout(this.fetchTimer);
             return;
@@ -157,6 +165,11 @@ export class ShipInfo {
             return;
         }
         const seq = ++this.lineSeq;
+        if (inp.logged) {
+            this.layers.bubble('plan')?.setLine({ kind: 'other', label: 'Log', value: inp.logged.time }, false);
+            this.layers.layoutBubbles();
+            return;
+        }
         const overlay = String(store.get('overlay') ?? '');
         const interp = isSupportedOverlay(overlay) ? await getInterpolator() : null;
         for (const kind of KINDS) {
@@ -187,6 +200,15 @@ export class ShipInfo {
             clearTimeout(this.fetchTimer);
             return;
         }
+        if (inp.logged) {
+            clearTimeout(this.fetchTimer);
+            const b = this.layers.bubble('plan');
+            // a position report without weather: the position only, no weather rows
+            b?.setRows(inp.logged.wx ? expandedRows(inp.logged.wx) : []);
+            b?.setStale(false);
+            this.layers.layoutBubbles();
+            return;
+        }
         const range = forecastRange();
         let needFetch = false;
         for (const kind of KINDS) {
@@ -206,7 +228,7 @@ export class ShipInfo {
                 b.setStale(true);
                 needFetch = true;
             } else {
-                b.setRows(r.wx ? expandedRows(r.wx) : null);
+                b.setRows(r.wx ? expandedRows(r.wx, 'C', true) : null);
                 b.setStale(false);
             }
         }
@@ -232,7 +254,7 @@ export class ShipInfo {
             return; // the 'animation' → false listener schedules again
         }
         const inp = this.inp;
-        if (!inp || !this.on || !this.open) {
+        if (!inp || !this.on || !this.open || inp.logged) {
             return;
         }
         const seq = ++this.fetchSeq;
@@ -258,7 +280,7 @@ export class ShipInfo {
             }
             const b = this.layers.bubble(kind);
             if (b) {
-                b.setRows(r.wx ? expandedRows(r.wx) : null);
+                b.setRows(r.wx ? expandedRows(r.wx, 'C', true) : null);
                 b.setStale(false);
             }
         }
@@ -357,5 +379,14 @@ function computeShip(ship: ShipInfoShip, inp: ShipInfoInput, get: Getter): { wx:
     if (missing.length) {
         return { wx, missing };
     }
-    return { wx: { ...wx, rainChance: rainChance(samples), ...precipMarks(primarySeries, t) }, missing: [] };
+    // air / sea temperature from the answers already loaded for this ship: wave model, wind model, then the rain-% models
+    const days = daysFor(t);
+    const temps: TempSource[] = [];
+    for (const key of new Set([inp.waveModel, inp.windModel, ...CHANCE_MODELS.map(m => (m === primary ? inp.waveModel : m))])) {
+        const sr = get(key);
+        if (sr && sr !== 'fail') {
+            temps.push({ series: sr, sst: cachedSst(key, ship.pos.lat, ship.pos.lon, days, BUBBLE_GRID) });
+        }
+    }
+    return { wx: { ...wx, rainChance: rainChance(samples), ...precipMarks(primarySeries, t), ...shipTemps(temps, t) }, missing: [] };
 }

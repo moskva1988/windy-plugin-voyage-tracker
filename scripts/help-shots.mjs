@@ -167,7 +167,8 @@ select, textarea, input { font-family: ${WINDY_FONT}; }
 #map { position: absolute; left: 0; top: 0; width: 820px; height: ${WIN_H}px; overflow: hidden; background: #a9cde0; }
 #mapinner { position: absolute; left: 0; top: 0; width: 820px; height: 100%; }
 #mapsvg { position: absolute; left: 0; top: 0; }
-#markers { position: absolute; left: 0; top: 0; }
+/* as on windy.com: the markers live in a Leaflet container that is as wide as the map and 0 px high */
+#markers { position: absolute; left: 0; top: 0; width: 100%; height: 0; }
 #markers > div { position: absolute; }
 /* Windy's right-hand pane (plugin-rhpane dark-content): 460 px, content padding 25 / 25 / 100 */
 #pane { position: absolute; left: 820px; top: 0; width: 460px; min-height: ${WIN_H}px; box-sizing: border-box; padding: 0;
@@ -283,13 +284,16 @@ window.W = {
     return [NaN, NaN, NaN]; } },
   products: { ecmwf: { calendar: { start: NOW - 6 * 3600e3, end: NOW + 10 * 86400e3 } } },
   store: { get: k => storeVals[k], set: (k, v) => { storeVals[k] = v; (storeCbs[k] || []).forEach(f => f(v)); return v; }, on: (k, f) => { (storeCbs[k] = storeCbs[k] || []).push(f); return 1; }, off() {} },
-  fetch: { getPointForecastData: async (model, p) => {
+  fetch: { getPointForecastData: async (model, p, inc) => {
       const ts = []; for (let i = 0; i < 80; i++) ts.push(NOW - 12 * 3600e3 + i * 3 * 3600e3);
       // stronger near the storm centre 13.8N 113E
       const { d, ms: base } = stormWx(p.lat, p.lon);
       const wind = ts.map((_, i) => base + (i % 4) * 0.8), waves = ts.map(() => Math.max(1, base / 4.2));
       return { data: { data: { ts, wind, windGust: wind.map(x => x * 1.35), windDir: ts.map(() => 40 + d * 8), waves, wavesDir: ts.map(() => 60), wavesPeriod: ts.map(() => 9),
-        swell1: ts.map(() => 1.6), swell1Dir: ts.map(() => 210), swell1Period: ts.map(() => 11), precipAmount: ts.map((_, i) => (flags.includes('violent') ? 80 : 1) * Math.max(0, ({ gfs: 6, icon: 3 }[model] ?? 9) - d * 2.5 - (i % 3) * 0.8)), icon: ts.map(() => d < 1.5 ? 21 : 3) } } }; } },
+        swell1: ts.map(() => 1.6), swell1Dir: ts.map(() => 210), swell1Period: ts.map(() => 11), precipAmount: ts.map((_, i) => (flags.includes('violent') ? 80 : 1) * Math.max(0, ({ gfs: 6, icon: 3 }[model] ?? 9) - d * 2.5 - (i % 3) * 0.8)), icon: ts.map(() => d < 1.5 ? 21 : 3),
+        // air temperature (K) per step; the header with the point's sea surface temperature (K) comes ONLY when the
+        // third argument asks for it ({ header: true }) - measured on windy.com 2026-12-25: with null the answer is the data alone
+        temperature: ts.map((_, i) => 301.2 - d * 0.4 + (i % 8 < 4 ? 0.6 : -0.6)) }, ...(inc && inc.header ? { header: { model, sst: 302.4 - d * 0.3 } } : {}) } }; } },
   map: { map: { on(ev, f) { if (ev === 'moveend') MOVE.push(f); }, off() {}, getCenter: () => ({ lat: 12, lng: (LON0 + LON1) / 2 }), panTo() {}, fitBounds() {}, getBounds: () => new LatLngBounds([1]),
     latLngToContainerPoint: ll => { const [x, y] = proj(ll[0], ll[1]); return { x, y }; }, getSize: () => ({ x: MAP_W, y: window.__MAP_H || ${WIN_H} }) } },
   singleclick: { singleclick: { on() {}, off() {} }, register() {}, release() {} },
@@ -324,6 +328,15 @@ if (flags.includes('huge') || flags.includes('forty')) {
   const per = Math.ceil((n - w.length) / (w.length - 1));
   for (let i = 0; i < w.length - 1 && out.length < n; i++) { out.push(w[i]); for (let k = 1; k <= per && out.length < n - (w.length - 1 - i); k++) { const t = k / (per + 1); out.push({ lat: +(w[i].lat + (w[i + 1].lat - w[i].lat) * t + 0.08 * Math.sin(t * 6) + ((i * 31 + k * 7) % 5) * 0.0002).toFixed(5), lon: +(w[i].lon + (w[i + 1].lon - w[i].lon) * t).toFixed(5) }); } }
   out.push(w[w.length - 1]);
+  voyage.waypoints = out; delete voyage.deviation;
+}
+if (flags.includes('named')) {
+  // a long voyage grown by several "Append to route": 204 points, every one named, with GC legs, leg speeds and stays (scripts/qr-shots.mjs: the QR code in several parts)
+  const n = 204, w = voyage.waypoints, out = [];
+  const per = Math.ceil((n - w.length) / (w.length - 1));
+  for (let i = 0; i < w.length - 1 && out.length < n; i++) { out.push(w[i]); for (let k = 1; k <= per && out.length < n - (w.length - 1 - i); k++) { const t = k / (per + 1); out.push({ lat: +(w[i].lat + (w[i + 1].lat - w[i].lat) * t + 0.08 * Math.sin(t * 6) + ((i * 31 + k * 7) % 5) * 0.0002).toFixed(5), lon: +(w[i].lon + (w[i + 1].lon - w[i].lon) * t).toFixed(5) }); } }
+  out.push(w[w.length - 1]);
+  out.forEach((p, i) => { if (!p.name) p.name = 'Alter course ' + String(i + 1).padStart(3, '0'); if (i % 9 === 4) p.leg = 'GC'; if (i % 17 === 6) p.speedKn = 12.5; if (i % 40 === 20) p.stayHours = 2; });
   voyage.waypoints = out; delete voyage.deviation;
 }
 if (flags.includes('many')) {
@@ -384,7 +397,7 @@ const SHOTS = {
       { n: 1, rect: rect('.vt__file'), at: 'right' },
       { n: 2, rect: rect(byText('.vt__section button', 'Paste voyage')) },
       { n: 3, rect: union(...$$('.ip > div').slice(0, 3).map(rect)) },
-      { n: 4, rect: $$('.ip button').some(b => b.textContent.trim() === 'Append to route') ? union(rect(byText('.ip button', 'Replace route')), rect(byText('.ip button', 'Append to route'))) : rect(byText('.ip button', 'Replace route')) } ] };
+      { n: 4, rect: $$('.ip button').some(b => b.textContent.trim() === 'Append to route') ? union(rect(byText('.ip button', 'New voyage')), rect(byText('.ip button', 'Append to route'))) : rect(byText('.ip button', 'Load route')) } ] };
   },
   async plan() {
     await tab('Route');
@@ -552,7 +565,7 @@ window.runShot = async id => {
 export function harnessHtml() {
     return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${HARNESS_CSS}</style>
 <script src="harness.js"></script></head><body>
-<div id="map"><div id="mapinner"><svg id="mapsvg" width="820" height="3000"></svg><div id="markers"></div></div></div>
+<div id="map"><div id="mapinner"><svg id="mapsvg" width="820" height="3000"></svg><div id="markers" class="leaflet-container"></div></div></div>
 <div id="pane"><div id="app"></div></div>
 <div id="callouts"></div>
 <script type="module">
@@ -608,7 +621,7 @@ export function phoneHtml() {
     return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${HARNESS_CSS}${PHONE_CSS}</style>
 <script>window.__PHONE = true; window.__MAP_W = innerWidth; window.__MAP_H = innerHeight;</script>
 <script src="harness.js"></script></head><body>
-<div id="map"><div id="mapinner"><svg id="mapsvg" width="100%" height="3000"></svg><div id="markers"></div></div></div>
+<div id="map"><div id="mapinner"><svg id="mapsvg" width="100%" height="3000"></svg><div id="markers" class="leaflet-container"></div></div></div>
 ${PHONE_CONTROLS}
 <span data-plugin="plugins"><div class="plugin-mobile-bottom-slide top-border dark-content open" id="sheet"><div class="closing-x">✕</div><div class="resize-handle-height"></div></div></span>
 <div id="callouts"></div>

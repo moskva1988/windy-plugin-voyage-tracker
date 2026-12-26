@@ -131,6 +131,7 @@
                 source={pending.source}
                 mode={pending.mode}
                 canAppend={voyage.waypoints.length > 0}
+                hasContent={hasContent(voyage)}
                 hasReports={voyage.reports.length > 0}
                 fmt={ms => `${fmtTime(ms, tz)} (${tzl})`}
                 on:preview={e => layers?.previewRoute(e.detail)}
@@ -140,7 +141,18 @@
         {/key}
     {/if}
     {#if pendingVoyage}
-        <VoyageChoice incoming={pendingVoyage.voyage} source={pendingVoyage.source} canAppend={voyage.waypoints.length > 0} on:choose={e => chooseVoyage(e.detail)} />
+        {#if pendingVoyage.part?.junction}
+            <VoyageChoice
+                incoming={pendingVoyage.voyage}
+                source={pendingVoyage.source}
+                part={pendingVoyage.part}
+                match={junctionMatches(voyage, pendingVoyage.voyage)}
+                mismatch={partMismatch(pendingVoyage.part, voyage)}
+                on:choose={e => chooseVoyage(e.detail)}
+            />
+        {:else}
+            <VoyageChoice incoming={pendingVoyage.voyage} source={pendingVoyage.source} canAppend={voyage.waypoints.length > 0} on:choose={e => chooseVoyage(e.detail)} />
+        {/if}
     {/if}
 
     {#if tab === 'route'}
@@ -236,6 +248,16 @@
         {:else}
             <div class="vt__muted">No reports yet.</div>
         {/if}
+    {:else if tab === 'log'}
+        <LogPanel
+            recorder={logRecorder}
+            {voyageId}
+            keepDays={keepDaysOf(settings.logKeepDays)}
+            {tz}
+            selected={logPick ? logPick.key : null}
+            on:keep={e => (settings = { ...settings, logKeepDays: e.detail })}
+            on:pick={e => pickLog(e.detail)}
+        />
     {:else if tab === 'deviation'}
         <DeviationPanel
             {voyage}
@@ -353,6 +375,7 @@
                 <li>ETA and ETD at every waypoint, with port stays, in UTC or ship's time</li>
                 <li>Ship position on the map following the forecast timeline</li>
                 <li>Position reports: actual track and new ETAs</li>
+                <li>Voyage log: position and weather every 3 h, kept for 1 or 2 months</li>
                 <li>Weather along the route and weather deviation: plan vs deviation</li>
                 <li>Export: RTZ / GPX / CSV route for the ECDIS, printable deviation report</li>
             </ul>
@@ -403,17 +426,22 @@
     import ImportPreview from './components/ImportPreview.svelte';
     import VoyageChoice from './components/VoyageChoice.svelte';
     import { appendRoute } from './core/append';
+    import { amendRoute, amendVoyage, hasContent, logIdAfter, newVoyageFromRoute } from './core/importChoice';
+    import type { ImportChoice } from './core/importChoice';
     import QrPanel from './components/QrPanel.svelte';
     import SupportCard from './components/SupportCard.svelte';
     import UpdateStrip from './components/UpdateStrip.svelte';
     import WaypointList from './components/WaypointList.svelte';
     import WeatherPanel from './components/WeatherPanel.svelte';
+    import LogPanel from './components/LogPanel.svelte';
     import config from './pluginConfig';
 
     import { formatLatLon, parseLatLon } from './core/coords';
     import { isValidOffset, LT_OFFSETS, offsetLabel, offsetOptionLabel } from './core/time';
     import type { UtcOffset } from './core/time';
     import { decodeVoyageToken, encodeVoyageToken, encodeVoyageTokenPlain, MAX_LINK_LENGTH } from './core/deeplink';
+    import type { PartMarker } from './core/deeplink';
+    import { appendPart, junctionMatches, nextPartTail, partAppendedText, partMismatch } from './core/qrparts';
     import { applyDeviation, compareResolved, deviationExportVoyage, discardDeviation, reanchorDeviation, resolveDeviation } from './core/deviation';
     import type { DeviationComparison, ResolvedDeviation } from './core/deviation';
     import { buildDeviationReport } from './core/report';
@@ -473,6 +501,10 @@
     import { attachPhoneLayout, closePlugin } from './windy/phoneLayout';
     import type { PhoneLayout } from './windy/phoneLayout';
     import { ShipInfo } from './windy/shipInfo';
+    import { LogRecorder } from './windy/logRecorder';
+    import { hasWx, keepDaysOf, newVoyageId } from './core/voyageLog';
+    import type { LogRecord, ReportEntry } from './core/voyageLog';
+    import { recordShip, recordWx } from './core/logView';
     import { countRequests, loadReportForecast } from './windy/fieldFetch';
     import { forecastHorizonSeen } from './windy/weatherFetch';
     import type { WxPoint } from './core/weather';
@@ -483,6 +515,7 @@
     const TABS = [
         { id: 'route', label: 'Route' },
         { id: 'reports', label: 'Reports' },
+        { id: 'log', label: 'Log' },
         { id: 'deviation', label: 'Deviation' },
         { id: 'weather', label: 'Weather' },
         { id: 'file', label: 'File' },
@@ -492,6 +525,8 @@
 
     const initial = loadState();
     let voyage: Voyage = initial.voyage ?? emptyVoyage();
+    /** Id of the voyage in the voyage log: kept while the voyage is edited, new when it is replaced as a whole */
+    let voyageId: string = initial.voyageId ?? newVoyageId();
     let settings: Settings = initial.settings;
     let vessel = voyage.vessel ?? '';
     let tab: TabId = voyage.waypoints.length ? 'route' : 'route';
@@ -503,13 +538,16 @@
     let horizonNote = '';
     let linkInfo = '';
     let qrOpen = false;
-    /** Voyage link of this build (QR code) */
-    const linkFor = async (v: Voyage) => LINK_BASE + (await encodeVoyageToken(v, true));
+    /** Voyage link of this build (QR code), with the part marker of one of several codes */
+    const linkFor = async (v: Voyage, part?: PartMarker) => LINK_BASE + (await encodeVoyageToken(v, true, part));
     let pasteFallback = false;
     let pasteText = '';
     let pending: { outcome: ImportOutcome; source: string; mode: 'replace' | 'append' } | null = null;
-    /** A whole voyage (JSON, link) waiting for Replace voyage / Append to route / Cancel */
-    let pendingVoyage: { voyage: Voyage; source: string; after?: () => void } | null = null;
+    /**
+     * A whole voyage (JSON, link) waiting for New voyage / Amend this voyage / Append to route / Cancel;
+     * with `part.junction`: one part of a voyage in several QR codes, waiting for Append to route / Cancel
+     */
+    let pendingVoyage: { voyage: Voyage; source: string; after?: () => void; part?: PartMarker } | null = null;
     let dragOver = false;
     let product = '';
 
@@ -531,6 +569,9 @@
     let narrowObs: ResizeObserver | undefined;
     let layers: VoyageLayers | undefined;
     let shipInfo: ShipInfo | undefined;
+    let logRecorder: LogRecorder | undefined;
+    /** Log tab: the record or position report shown on the map instead of the live ship (null = live) */
+    let logPick: { key: string; entry: LogRecord | ReportEntry; course: number } | null = null;
     const unsubscribers: Array<() => void> = [];
 
     // Report form
@@ -557,8 +598,13 @@
         layers.setNumbers(settings.wpNumbers !== false);
         layers.draw(voyage, track, devR, selectedPoint);
     }
+    // back to the live ship when the Log tab is left (the timeline moving does the same, see onMount)
+    $: if (tab !== 'log' && logPick) {
+        logPick = null;
+    }
+    $: logShip = logPick ? recordShip(logPick.entry, logPick.course) : null;
     $: if (layers) {
-        updateShip(pos, devPos);
+        updateShip(logShip ?? pos, logShip ? null : devPos);
     }
     $: layers?.setPin({
         pinned: !!settings.shipInfoPinned,
@@ -567,24 +613,31 @@
         onPlace: (l, p) => (settings = { ...settings, shipInfoPlace: { ...(settings.shipInfoPlace ?? {}), [l]: p } }),
         onTooBig: () => (settings = { ...settings, shipInfoOpen: false }),
     });
+    // side picker in the block: the side chosen, remembered for this layout (phone portrait top / bottom, landscape left / right)
+    $: layers?.setSides(settings.shipInfoSide ?? {}, (l, side) => (settings = { ...settings, shipInfoSide: { ...(settings.shipInfoSide ?? {}), [l]: side } }));
     $: shipInfo?.setOptions(settings.shipInfo !== false, !!settings.shipInfoOpen, toggleShipInfo);
     $: if (shipInfo) {
         const windModel = windModelFor(product || selectedProduct());
         shipInfo.update({
             ts,
-            plan: pos && track ? { pos, posAt: shipAt(track), rows: $weather.plan } : null,
-            dev: devPos && devR ? { pos: devPos, posAt: shipAt(devR.devTrack), rows: $weather.dev } : null,
+            plan: logShip ? { pos: logShip, posAt: () => null, rows: [] } : pos && track ? { pos, posAt: shipAt(track), rows: $weather.plan } : null,
+            dev: !logShip && devPos && devR ? { pos: devPos, posAt: shipAt(devR.devTrack), rows: $weather.dev } : null,
+            logged: logPick ? { wx: hasWx(logPick.entry) ? recordWx(logPick.entry) : null, time: `${fmtTimeShort(logPick.entry.t, tz)} ${tzl}` } : null,
             stepHours: settings.weatherStepHours,
             windModel,
             waveModel: waveModelFor(windModel),
         });
+    }
+    $: if (logRecorder) {
+        const windModel = windModelFor(product || selectedProduct());
+        logRecorder.update({ track, voyageId, voyage, windModel, waveModel: waveModelFor(windModel), keepDays: keepDaysOf(settings.logKeepDays) });
     }
     $: tz = isValidOffset(voyage.utcOffsetMinutes) ? voyage.utcOffsetMinutes : null;
     $: mapStep = settings.mapStepH ?? 3;
     $: phone?.setTimeBar(mapStep, settings.mapBar !== false);
     $: tzl = offsetLabel(tz);
     $: horizonNote = computeHorizonNote(track, product, tz);
-    $: scheduleSave(voyage, settings);
+    $: scheduleSave(voyage, settings, voyageId);
 
     // ---------- new version (core/update.ts, lib/update.ts) ----------
     let updPhase: 'offer' | 'updating' | 'manual' = 'offer';
@@ -643,7 +696,7 @@
             // everything is saved now; the pane closes next (onDestroy does not save again)
             settings = { ...settings, update: { ...(settings.update ?? {}), pending: l.version, failed: undefined } };
             clearTimeout(saveTimer);
-            saveState(voyage, settings);
+            saveState(voyage, settings, voyageId);
             closingForUpdate = true;
         });
         if (!r.started) {
@@ -714,7 +767,7 @@
     function setSupport(s: SupportState) {
         settings = { ...settings, support: s };
         // also when called from a reactive statement (the save statement above has already run in that pass)
-        scheduleSave(voyage, settings);
+        scheduleSave(voyage, settings, voyageId);
     }
 
     /**
@@ -793,6 +846,13 @@
         }
     }
 
+    function pickLog(p: { key: string; entry: LogRecord | ReportEntry; course: number } | null) {
+        logPick = p;
+        if (p) {
+            layers?.bringIntoView(p.entry.lat, p.entry.lon);
+        }
+    }
+
     function toggleShipInfo() {
         settings = { ...settings, shipInfoOpen: !settings.shipInfoOpen };
     }
@@ -825,9 +885,9 @@
     }
 
     let saveTimer: ReturnType<typeof setTimeout> | undefined;
-    function scheduleSave(v: Voyage, s: Settings) {
+    function scheduleSave(v: Voyage, s: Settings, id: string) {
         clearTimeout(saveTimer);
-        saveTimer = setTimeout(() => saveState(v, s), 400);
+        saveTimer = setTimeout(() => saveState(v, s, id), 400);
     }
 
     function flash(kind: 'ok' | 'err', text: string, ms = 6000) {
@@ -1263,22 +1323,29 @@
     // ---------- import / export ----------
     /**
      * A whole voyage from a file, the clipboard or a link: loaded at once into an empty voyage; over a
-     * voyage with content the card asks Replace voyage / Append to route / Cancel. `after` runs when
-     * it was used.
+     * voyage with content the card asks New voyage / Amend this voyage / Append to route / Cancel.
+     * `after` runs when it was used. `part`: the marker of one of several QR codes — part 1 is a whole
+     * voyage (the flash then asks for part 2); a part that begins with a junction gets the part card
+     * (Append to route only where it continues this route).
      */
-    function offerVoyage(v: Voyage, source: string, after?: () => void) {
-        const hasContent = voyage.waypoints.length > 0 || voyage.reports.length > 0;
-        if (!hasContent) {
-            loadVoyage(v, source);
+    function offerVoyage(v: Voyage, source: string, after?: () => void, part?: PartMarker) {
+        if (part?.junction) {
+            pending = null;
+            pendingVoyage = { voyage: v, source, after, part };
+            layers?.previewRoute(v.waypoints);
+            return;
+        }
+        if (!hasContent(voyage)) {
+            loadVoyage(v, source, 'new', nextPartTail(part));
             after?.();
             return;
         }
         pending = null;
-        pendingVoyage = { voyage: v, source, after };
+        pendingVoyage = { voyage: v, source, after, part };
         layers?.previewRoute(v.waypoints);
     }
 
-    function chooseVoyage(choice: 'replace' | 'append' | 'cancel') {
+    function chooseVoyage(choice: ImportChoice | 'append' | 'cancel') {
         const p = pendingVoyage;
         pendingVoyage = null;
         layers?.clearPreview();
@@ -1291,31 +1358,49 @@
             }
             return;
         }
-        if (choice === 'replace') {
-            loadVoyage(p.voyage, p.source);
+        if (p.part?.junction) {
+            if (choice === 'append' && junctionMatches(voyage, p.voyage)) {
+                voyage = appendPart(voyage, p.voyage);
+                selectedPoint = -1;
+                layers?.fit(voyage);
+                flash('ok', partAppendedText(p.part, voyage.waypoints.length), 10000);
+                tab = 'route';
+                phone?.setOpen(false);
+                p.after?.();
+            } else if (voyage.waypoints.length) {
+                layers?.fit(voyage);
+            }
+            return;
+        }
+        const tail = nextPartTail(p.part);
+        if (choice === 'new' || choice === 'amend') {
+            loadVoyage(p.voyage, p.source, choice, tail);
         } else {
-            appendWaypoints(p.voyage.waypoints, p.source, 'voyage');
+            appendWaypoints(p.voyage.waypoints, p.source, 'voyage', tail);
         }
         p.after?.();
     }
 
-    function appendWaypoints(wps: Waypoint[], source: string, format: string) {
+    function appendWaypoints(wps: Waypoint[], source: string, format: string, tail = '') {
         const r = appendRoute(voyage, wps);
         voyage = r.voyage;
         selectedPoint = -1;
         layers?.fit(voyage);
-        flash('ok', `${r.added} waypoints appended from ${source} (${format}).`);
+        flash('ok', `${r.added} waypoints appended from ${source} (${format})${tail || '.'}`, tail ? 10000 : 6000);
         tab = 'route';
         phone?.setOpen(false);
     }
 
-    function loadVoyage(v: Voyage, source: string) {
+    /** A whole voyage: New voyage (new log id) or Amend this voyage (its content, the reports of both, the same log id). */
+    function loadVoyage(incoming: Voyage, source: string, choice: ImportChoice, tail = '') {
+        const v = choice === 'amend' ? amendVoyage(voyage, incoming) : incoming;
         voyage = v;
+        voyageId = logIdAfter(choice, voyageId, () => newVoyageId());
         vessel = v.vessel ?? '';
         undoVoyage = null;
         selectedPoint = -1;
         layers?.fit(v);
-        flash('ok', `Voyage loaded from ${source}: ${v.waypoints.length} waypoints, ${v.reports.length} reports.`);
+        flash('ok', `${choice === 'amend' ? 'Voyage amended' : 'New voyage'} from ${source}: ${v.waypoints.length} waypoints, ${v.reports.length} reports${tail || '.'}`, tail ? 10000 : 6000);
         tab = 'route';
         // phone: show the voyage on the map (the drawer slides away; the 🚢 tab brings it back)
         phone?.setOpen(false);
@@ -1351,7 +1436,7 @@
                 flash('err', r.errors.join(' '), 12000);
                 return;
             }
-            offerVoyage(r.voyage, source, clearImportInputs);
+            offerVoyage(r.voyage, source, clearImportInputs, r.part);
             return;
         }
         if (note) {
@@ -1370,33 +1455,38 @@
         }
     }
 
-    function applyImport(d: { mode: 'replace' | 'append'; waypoints: Waypoint[]; etd?: number; name?: string }) {
+    function applyImport(d: { mode: ImportChoice | 'append'; waypoints: Waypoint[]; etd?: number; name?: string }) {
         if (!pending) {
             return;
         }
         const { source, outcome } = pending;
         const mode = d.mode;
         let count = d.waypoints.length;
+        const wasEmpty = !hasContent(voyage);
         if (mode === 'append') {
             const r = appendRoute(voyage, d.waypoints);
             voyage = r.voyage;
             count = r.added;
+        } else if (mode === 'new') {
+            voyage = newVoyageFromRoute(voyage, d);
+            voyageId = newVoyageId();
+            vessel = voyage.vessel ?? '';
+            undoVoyage = null;
         } else {
-            voyage = {
-                ...voyage,
-                waypoints: d.waypoints,
-                nextWaypoint: null,
-                ...(d.etd !== undefined ? { etd: d.etd } : {}),
-                ...(d.name ? { name: d.name } : {}),
-            };
+            voyage = amendRoute(voyage, d);
+            if (wasEmpty) {
+                voyageId = newVoyageId(); // loaded into an empty voyage: a new voyage in the log
+            }
         }
+        selectedPoint = -1;
         pending = null;
         layers?.clearPreview();
         layers?.fit(voyage);
         if (source === 'text box' || source === 'pasted text') {
             clearImportInputs();
         }
-        flash('ok', `${count} waypoints ${mode === 'append' ? 'appended' : 'imported'} from ${source} (${outcome.format}).`);
+        const what = mode === 'append' ? `${count} waypoints appended` : mode === 'new' ? `New voyage: ${count} waypoints` : wasEmpty ? `${count} waypoints imported` : `Voyage amended: ${count} waypoints`;
+        flash('ok', `${what} from ${source} (${outcome.format}).`);
         tab = 'route';
         phone?.setOpen(false);
     }
@@ -1491,6 +1581,7 @@
         setAddMode(false);
         undoVoyage = null;
         voyage = emptyVoyage();
+        voyageId = newVoyageId(); // a new voyage: its own entries in the voyage log
         vessel = '';
         wpText = '';
         textOpen = true;
@@ -1520,7 +1611,7 @@
             return;
         }
         settings = { ...settings, lastLinkToken: token };
-        offerVoyage(r.voyage, 'the link');
+        offerVoyage(r.voyage, 'the link', undefined, r.part);
     }
 
     /** Called by Windy when the plugin opens; `params.v` is the voyage token from the router path, if any. */
@@ -1544,9 +1635,15 @@
         layers = new VoyageLayers();
         layers.setHandlers({ onDragPoint, onClickPoint: i => (selectedPoint = selectedPoint === i ? -1 : i) });
         shipInfo = new ShipInfo(layers);
+        logRecorder = new LogRecorder();
         ts = getTimestamp() ?? Date.now();
         product = selectedProduct() ?? '';
-        unsubscribers.push(onTimestamp(t => (ts = t)));
+        unsubscribers.push(
+            onTimestamp(t => {
+                ts = t;
+                logPick = null;
+            }),
+        );
         unsubscribers.push(onProduct(p => (product = p)));
         if (voyage.waypoints.length) {
             layers.fit(voyage);
@@ -1579,10 +1676,12 @@
         clearTimeout(messageTimer);
         clearTimeout(saveTimer);
         if (!closingForUpdate) {
-            saveState(voyage, settings);
+            saveState(voyage, settings, voyageId);
         }
         shipInfo?.destroy();
         shipInfo = undefined;
+        logRecorder?.destroy();
+        logRecorder = undefined;
         layers?.destroy();
         layers = undefined;
         narrowObs?.disconnect();
@@ -2001,12 +2100,10 @@
                 grid-column: auto;
             }
         }
-        .vt__tabs {
-            flex-wrap: wrap;
-        }
+        /* seven tabs in one row */
         .vt__tab {
-            flex: 1 1 30%;
-            padding: 6px 4px;
+            padding: 6px 1px;
+            font-size: 12px;
         }
         .vt__table {
             td.nowrap {
@@ -2049,6 +2146,10 @@
         .vt__tab {
             min-height: 40px;
             font-size: 14px;
+        }
+        /* seven tabs in one row of the phone drawer */
+        &.vt--narrow .vt__tab {
+            font-size: 13px;
         }
         .vt__follow {
             min-height: 40px;

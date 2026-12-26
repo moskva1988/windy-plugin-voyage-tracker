@@ -14,3 +14,4 @@ export * from './update';
 export * from './support';
 export * from './thin';
 export * from './qrlink';
+export * from './qrparts';

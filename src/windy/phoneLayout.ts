@@ -91,12 +91,17 @@ const CSS = `
    while the drawer is hidden the search bar and the picker (tap on the map) work as usual. */
 html.vt-phone body.vt-phone #map-container { transform: none !important; border-radius: 0 !important; }
 html.vt-phone--hidden body.vt-phone #search, html.vt-phone--hidden body.vt-phone #plugin-picker-mobile { display: revert !important; }
-/* ship info bubble (windy/shipBubble.ts): a finger-sized chevron; a tap on the bubble toggles it */
-.vt-phone .vt-bub__btn { width: 34px; height: 30px; right: -1px; top: -1px; }
-.vt-phone .vt-bub__pinb { width: 30px; height: 30px; right: 32px; top: -1px; }
-.vt-phone .vt-bub__box { padding-right: 64px; cursor: pointer; }
-.vt-phone .vt-bub--tagged .vt-bub__box { padding-right: 86px; }
-.vt-phone .vt-bub__tag { right: 64px; }
+/* ship info bubble (windy/shipBubble.ts): finger-sized buttons in one column (more / less, side, pin); a tap on the bubble toggles it */
+.vt-phone .vt-bub__btns { right: -1px; top: -1px; bottom: -1px; gap: 2px; }
+.vt-phone .vt-bub__btn, .vt-phone .vt-bub__sideb, .vt-phone .vt-bub__pinb { width: 34px; }
+.vt-phone .vt-bub__box { padding-right: 36px; cursor: pointer; }
+.vt-phone .vt-bub--open .vt-bub__box { min-height: 94px; }
+.vt-phone .vt-bub--tagged .vt-bub__box { padding-right: 58px; }
+.vt-phone .vt-bub__tag { right: 36px; }
+.vt-phone .vt-bub__pick { gap: 10px; padding: 8px; border-radius: 12px; }
+.vt-phone .vt-bub__arw { width: 56px; height: 56px; border-radius: 10px; }
+.vt-phone .vt-bub__arw svg { width: 28px; height: 28px; }
+.vt-phone .vt-bub__tip { max-width: 250px; padding: 9px 12px; border-radius: 10px; font-size: 14px; }
 `;
 
 export interface PhoneTimeHandlers {

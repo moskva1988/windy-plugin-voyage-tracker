@@ -17,6 +17,14 @@
  *        //   speedKn or 0 = default; stayHours or 0
  *   "r": [[timeSec, lat, lon, speedKn], ...]                    // optional reports; speedKn 0 = none
  *   "d": { "t"|"i", "g", "f", "k", "j", "p", "w" }               // optional deviation (CompactDeviation)
+ *   "q": [part, total, first, last, junction, offset]            // optional: one part of a voyage sent
+ *        // in several QR codes, or a route section (core/qrparts.ts). part / total: 1-based number of
+ *        // this code and how many codes there are; first / last: 1-based numbers, in the sender's
+ *        // route, of the first waypoint that belongs to this part and of its last waypoint; junction:
+ *        // 1 = the first polyline point is the waypoint BEFORE `first` (the joint with the previous
+ *        // part, with its attributes), 0 = none; offset (optional, default 0): sender's waypoint number
+ *        // of the point before this voyage's own WP 1 (From ship: the voyage starts at a later
+ *        // waypoint). Without "q" a token is one whole voyage, as before.
  * }
  * Polyline values are rounded half away from zero to 1e-5 degrees; longitudes in [-180, 180].
  *
@@ -27,7 +35,7 @@
 export const MAX_LINK_LENGTH = 7500;
 import type { LatLon } from './geo';
 import { fromExchange, toExchange } from './exchange';
-import type { ExchangeDeviation, ExchangeV1, ValidationResult } from './exchange';
+import type { ExchangeDeviation, ExchangeV1 } from './exchange';
 import type { Voyage } from './voyage';
 
 export const DEEP_LINK_BASE = 'https://www.windy.com/plugin/voyage-tracker/';
@@ -145,6 +153,46 @@ export interface CompactV1 {
     z?: number;
     /** Optional: weather deviation */
     d?: CompactDeviation;
+    /** Optional: part marker [part, total, first, last, junction 0|1, offset?] (see the header) */
+    q?: CompactPart;
+}
+
+export type CompactPart = [number, number, number, number, 0 | 1] | [number, number, number, number, 0 | 1, number];
+
+/** One part of a voyage sent in several codes, or a route section (the "q" field). */
+export interface PartMarker {
+    /** 1-based number of this code, and how many codes there are */
+    part: number;
+    total: number;
+    /** 1-based waypoint numbers in the sender's route: first own waypoint, last waypoint */
+    first: number;
+    last: number;
+    /** The first route point is the junction (the waypoint before `first`) */
+    junction: boolean;
+    /** Sender's waypoint number of the point before this voyage's WP 1 (0 unless From ship) */
+    offset: number;
+}
+
+/** A decoded link: the voyage and, for a part / section, its marker. */
+export type LinkResult = ({ ok: true; voyage: Voyage; warnings: string[] } & { part?: PartMarker }) | { ok: false; errors: string[] };
+
+function toCompactPart(p: PartMarker): CompactPart {
+    const j: 0 | 1 = p.junction ? 1 : 0;
+    return p.offset ? [p.part, p.total, p.first, p.last, j, p.offset] : [p.part, p.total, p.first, p.last, j];
+}
+
+/** The marker of a token, checked against its route (`points` polyline points); a string = what is wrong. */
+function fromCompactPart(q: unknown, points: number): PartMarker | string {
+    const int = (x: unknown): x is number => typeof x === 'number' && Number.isInteger(x);
+    if (!Array.isArray(q) || q.length < 5 || !q.slice(0, 4).every(int) || (q[4] !== 0 && q[4] !== 1) || (q.length > 5 && !(int(q[5]) && q[5] >= 0))) {
+        return 'Bad part marker in link.';
+    }
+    const [part, total, first, last, j] = q as number[];
+    const p: PartMarker = { part, total, first, last, junction: j === 1, offset: q.length > 5 ? (q[5] as number) : 0 };
+    if (part < 1 || part > total || first < 1 || last < first || (p.junction && first < 2) || points !== last - first + 1 + (p.junction ? 1 : 0)) {
+        return 'Part marker in link does not match its route.';
+    }
+    return p;
 }
 
 /**
@@ -247,8 +295,8 @@ function fromCompactDeviation(c: unknown): ExchangeDeviation | undefined {
     return out;
 }
 
-/** Voyage → compact object. */
-export function toCompact(v: Voyage): CompactV1 {
+/** Voyage → compact object; `part`: the marker of one part / a section (absent = a whole voyage). */
+export function toCompact(v: Voyage, part?: PartMarker): CompactV1 {
     const ex = toExchange(v);
     const c: CompactV1 = {
         v: 1,
@@ -286,11 +334,14 @@ export function toCompact(v: Voyage): CompactV1 {
             r.speedKn ?? 0,
         ]);
     }
+    if (part) {
+        c.q = toCompactPart(part);
+    }
     return c;
 }
 
-/** Compact object → validated voyage (through the exchange validator). */
-export function fromCompact(data: unknown): ValidationResult {
+/** Compact object → validated voyage (through the exchange validator), with the part marker if any. */
+export function fromCompact(data: unknown): LinkResult {
     if (typeof data !== 'object' || data === null) {
         return { ok: false, errors: ['Link data is not an object.'] };
     }
@@ -363,7 +414,16 @@ export function fromCompact(data: unknown): ValidationResult {
     if (dev) {
         ex.deviation = dev;
     }
-    return fromExchange(ex);
+    let part: PartMarker | undefined;
+    if (c.q !== undefined) {
+        const p = fromCompactPart(c.q, pts.length);
+        if (typeof p === 'string') {
+            return { ok: false, errors: [p] };
+        }
+        part = p;
+    }
+    const r = fromExchange(ex);
+    return r.ok && part ? { ...r, part } : r;
 }
 
 const te = new TextEncoder();
@@ -379,9 +439,9 @@ export function encodeVoyageTokenPlain(v: Voyage): string {
     return '1' + base64UrlEncode(te.encode(JSON.stringify(toCompact(v))));
 }
 
-/** Compressed token ("2…") when CompressionStream is available, else the plain token. */
-export async function encodeVoyageToken(v: Voyage, compress = true): Promise<string> {
-    const json = te.encode(JSON.stringify(toCompact(v)));
+/** Compressed token ("2…") when CompressionStream is available, else the plain token; `part`: see toCompact. */
+export async function encodeVoyageToken(v: Voyage, compress = true, part?: PartMarker): Promise<string> {
+    const json = te.encode(JSON.stringify(toCompact(v, part)));
     if (compress && typeof CompressionStream !== 'undefined') {
         const z = await streamBytes(json, new CompressionStream('deflate-raw' as CompressionFormat));
         return '2' + base64UrlEncode(z);
@@ -390,7 +450,7 @@ export async function encodeVoyageToken(v: Voyage, compress = true): Promise<str
 }
 
 /** Decodes a token ("1…" or "2…"). */
-export async function decodeVoyageToken(token: string): Promise<ValidationResult> {
+export async function decodeVoyageToken(token: string): Promise<LinkResult> {
     const t = decodeURIComponent(token.trim());
     try {
         let bytes: Uint8Array;

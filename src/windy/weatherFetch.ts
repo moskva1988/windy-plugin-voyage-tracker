@@ -4,7 +4,8 @@
  * Field names follow the typings in @windycom/plugin-devtools (types/node-forecast-v3.d.ts):
  *   data.ts[] (ms), data.wind[] (m/s), data.windGust[] (m/s), data.windDir[] (deg, from),
  *   wave models (WavesDataHash2): data.waves[] (m), data.wavesDir[], data.wavesPeriod[] (s),
- *   data.swell1[] / swell1Dir[] / swell1Period[] (primary swell), optional data.swell[] …
+ *   data.swell1[] / swell1Dir[] / swell1Period[] (primary swell), optional data.swell[] …,
+ *   data.temperature[] (K); header.sst (K, one value for the point; kept beside the series).
  * Every field is read defensively; anything missing shows as "—".
  */
 import { getPointForecastData } from '@windy/fetch';
@@ -30,7 +31,7 @@ export interface WeatherRow extends SampleRow {
 const GRID = 0.25;
 
 /** Cache by model and rounded position; a series asked for more days serves requests for fewer. */
-const cache = new Map<string, { days: number; value: Series | Error }>();
+const cache = new Map<string, { days: number; value: Series | Error; sst?: number }>();
 /** Last forecast time with values seen in any loaded series (wind or waves), UTC ms */
 let horizonSeen = 0;
 
@@ -50,6 +51,15 @@ export function isCached(model: string, lat: number, lon: number, days: number, 
 export function cachedSeries(model: string, lat: number, lon: number, days: number, grid = GRID): Series | undefined {
     const hit = cache.get(key(model, lat, lon, grid));
     return hit && hit.days >= days && !(hit.value instanceof Error) ? hit.value : undefined;
+}
+
+/**
+ * Sea surface temperature (K) from the header of the cached answer for this point (no request);
+ * undefined when not cached, failed, or the answer has none (land, model without it).
+ */
+export function cachedSst(model: string, lat: number, lon: number, days: number, grid = GRID): number | undefined {
+    const hit = cache.get(key(model, lat, lon, grid));
+    return hit && hit.days >= days && !(hit.value instanceof Error) ? hit.sst : undefined;
 }
 
 /** Last time with forecast values among the series loaded so far (0 = none). */
@@ -81,15 +91,19 @@ export async function loadSeries(model: string, lat: number, lon: number, days: 
         const payload = await getPointForecastData(
             model as PointProducts,
             { lat: roundTo(lat, grid), lon: roundTo(lon, grid), step: 3, days, extended: true },
-            null,
+            // the header (with `sst`) is sent only when asked for; without this the answer is `data` alone
+            { header: true },
         );
-        const data = (payload as unknown as { data?: { data?: Series } })?.data?.data;
+        // payload.data is the answer (WeatherDataPayload2): .data = the series, .header.sst = sea temperature
+        const answer = (payload as unknown as { data?: { data?: Series; header?: { sst?: unknown } } })?.data;
+        const data = answer?.data;
+        const sst = answer?.header?.sst;
         if (!data || !data.ts || !data.ts.length) {
             const e = new Error('no data');
             cache.set(k, { days, value: e });
             return { error: e.message, cached: false };
         }
-        cache.set(k, { days, value: data });
+        cache.set(k, { days, value: data, ...(typeof sst === 'number' && Number.isFinite(sst) ? { sst } : {}) });
         horizonSeen = Math.max(horizonSeen, lastWithValues(data));
         return { series: data, cached: false };
     } catch (e) {

@@ -1,12 +1,15 @@
 /**
  * Voyage link as a QR code — the pure part (no Windy, no DOM): how big a code may be, which error
- * correction to use, and thinning the route until the link fits.
+ * correction to use, and what is sent in one code or split into several (core/qrparts.ts). Nothing
+ * is thinned: every waypoint with its name and attributes travels.
  *
  * The QR code itself is drawn by lib/qr.ts (qrcode-generator). A phone camera reads a code from a
  * screen comfortably when one module is at least ~3 px and the code is not too dense; above
  * version 25 (117 modules) codes get hard to read, so the plugin never shows those.
  */
-import { thinVoyage } from './thin';
+import type { PartMarker } from './deeplink';
+import { partMarker, partVoyage } from './qrparts';
+import type { QrSource } from './qrparts';
 import type { Voyage } from './voyage';
 
 export type EcLevel = 'L' | 'M';
@@ -25,8 +28,6 @@ export const QR_M_MAX_CHARS = 600;
 export const QR_MIN_MODULE_PX = 3;
 /** Quiet zone, modules on each side */
 export const QR_QUIET = 4;
-/** Thinning tolerances tried in turn, NM */
-export const THIN_STEPS_NM = [0.05, 0.1, 0.2, 0.3, 0.5] as const;
 
 export const modulesOf = (version: number): number => 17 + 4 * version;
 
@@ -53,74 +54,127 @@ export function qrSpec(length: number, maxVersion = QR_MAX_VERSION): { ec: EcLev
     return version > 0 && version <= maxVersion ? { ec, version } : null;
 }
 
-export interface QrLink {
+/** One code. */
+export interface QrPart {
     link: string;
     ec: EcLevel;
     version: number;
-    /** Route points in the link / in the voyage */
+    /** 1-based waypoint numbers (sender's route) of its first own and its last waypoint */
+    first: number;
+    last: number;
+}
+
+export interface QrSet {
+    parts: QrPart[];
+    /** Waypoints sent (all parts) */
     points: number;
-    totalPoints: number;
-    /** Largest distance of a removed point from the route in the link, NM (0 = full route) */
-    maxDevNm: number;
+    /** The whole voyage in one code (the facts then say "N points" as before) */
+    whole: boolean;
     /** The deviation could not be included */
     deviationLeftOut: boolean;
 }
 
-export type QrFit = { ok: true; qr: QrLink } | { ok: false; reason: 'empty' | 'too-long'; minLength: number };
+export type QrFit = { ok: true; qr: QrSet } | { ok: false; reason: 'empty' | 'too-long'; minLength: number };
+
+/** Makes the voyage link of a voyage, with the part marker when given (async: compressed). */
+export type LinkEncoder = (v: Voyage, part?: PartMarker) => Promise<string>;
+
+/** Placeholder part count while splitting (two digits, as long as any real count) */
+const TOTAL_GUESS = 99;
 
 /**
- * The voyage link for a QR code: the full voyage if it fits, else the route thinned step by step
- * (THIN_STEPS_NM), else the same without the deviation. `encode` makes the link (async: the token
- * is compressed with the browser's CompressionStream).
+ * What is sent, as QR codes: one code when it fits (a whole voyage or From ship exactly as a plain
+ * voyage link — no marker; the deviation stays only when the whole voyage fits one code), else parts,
+ * greedily: each takes as many waypoints as fit `maxVersion`.
  */
-export async function fitQrLink(v: Voyage, encode: (v: Voyage) => Promise<string>, maxVersion = QR_MAX_VERSION): Promise<QrFit> {
-    if (v.waypoints.length < 2) {
+export async function fitQr(src: QrSource, encode: LinkEncoder, maxVersion = QR_MAX_VERSION): Promise<QrFit> {
+    const v = src.voyage;
+    const own = src.to - src.from + 1;
+    if (v.waypoints.length < 2 || own < 1 || (src.from === 0 && own < 2)) {
         return { ok: false, reason: 'empty', minLength: 0 };
     }
-    const total = v.waypoints.length;
     let shortest = Infinity;
-    const attempt = async (cand: Voyage, maxDevNm: number, deviationLeftOut: boolean): Promise<QrLink | null> => {
-        const link = await encode(cand);
+    const attempt = async (cand: Voyage, part: PartMarker | undefined, margin = 0): Promise<{ link: string; ec: EcLevel; version: number } | null> => {
+        const link = await encode(cand, part);
         shortest = Math.min(shortest, link.length);
-        const spec = qrSpec(link.length, maxVersion);
-        return spec ? { link, ...spec, points: cand.waypoints.length, totalPoints: total, maxDevNm, deviationLeftOut } : null;
+        const spec = qrSpec(link.length + margin, maxVersion);
+        return spec ? { link, ...spec } : null;
     };
-    const variants: Array<{ base: Voyage; left: boolean }> = [{ base: v, left: false }];
-    if (v.deviation) {
-        const rest: Voyage = { ...v };
-        delete rest.deviation;
-        variants.push({ base: rest, left: true });
-    }
-    for (const { base, left } of variants) {
-        const full = await attempt(base, 0, left);
+    const one = (q: { link: string; ec: EcLevel; version: number }): QrPart => ({ ...q, first: src.offset + src.from + 1, last: src.offset + src.to + 1 });
+    let deviationLeftOut = false;
+    if (src.header) {
+        const full = await attempt(v, undefined);
         if (full) {
-            return { ok: true, qr: full };
+            return { ok: true, qr: { parts: [one(full)], points: own, whole: src.whole, deviationLeftOut: false } };
         }
-        let prevCount = base.waypoints.length;
-        for (const tol of THIN_STEPS_NM) {
-            const t = thinVoyage(base, tol);
-            if (t.voyage.waypoints.length === prevCount) {
-                continue;
-            }
-            prevCount = t.voyage.waypoints.length;
-            const r = await attempt(t.voyage, t.maxDevNm, left);
+        if (v.deviation) {
+            deviationLeftOut = true;
+            const rest: Voyage = { ...v };
+            delete rest.deviation;
+            const r = await attempt(rest, undefined);
             if (r) {
-                return { ok: true, qr: r };
+                return { ok: true, qr: { parts: [one(r)], points: own, whole: src.whole, deviationLeftOut } };
             }
+        }
+    }
+    for (const margin of [0, 16]) {
+        const ranges = await split(src, attempt, margin);
+        if (!ranges) {
+            break;
+        }
+        const parts: QrPart[] = [];
+        for (const [i, [s, e]] of ranges.entries()) {
+            const q = await attempt(partVoyage(src, s, e, src.header && i === 0), partMarker(src, s, e, i + 1, ranges.length));
+            if (!q) {
+                break;
+            }
+            parts.push({ ...q, first: src.offset + s + 1, last: src.offset + e + 1 });
+        }
+        if (parts.length === ranges.length) {
+            return { ok: true, qr: { parts, points: own, whole: false, deviationLeftOut } };
         }
     }
     return { ok: false, reason: 'too-long', minLength: shortest };
 }
 
-/** The two short facts shown under a thinned code, e.g. ["412 → 96 points", "max deviation 0.3 NM"]. */
-export function qrFacts(q: QrLink): string[] {
-    const facts: string[] = [];
-    if (q.points < q.totalPoints) {
-        facts.push(`${q.totalPoints} → ${q.points} points`);
-        facts.push(`max deviation ${q.maxDevNm < 0.05 ? '< 0.1' : q.maxDevNm.toFixed(1)} NM`);
-    } else {
-        facts.push(`${q.points} points`);
+type Attempt = (cand: Voyage, part: PartMarker | undefined, margin?: number) => Promise<unknown>;
+
+/** Greedy split into own ranges [s, e] (0-based); null when even the smallest part does not fit. */
+async function split(src: QrSource, attempt: Attempt, margin: number): Promise<Array<[number, number]> | null> {
+    const out: Array<[number, number]> = [];
+    let s = src.from;
+    while (s <= src.to) {
+        const header = src.header && out.length === 0;
+        const fits = async (e: number) => !!(await attempt(partVoyage(src, s, e, header), partMarker(src, s, e, out.length + 1, TOTAL_GUESS), margin));
+        // a part has at least two route points: the junction and one waypoint, or two waypoints
+        const minE = s > 0 ? s : s + 1;
+        if (minE > src.to || !(await fits(minE))) {
+            return null;
+        }
+        let lo = minE;
+        if (await fits(src.to)) {
+            lo = src.to;
+        } else {
+            let hi = src.to;
+            while (hi - lo > 1) {
+                const mid = (lo + hi) >> 1;
+                if (await fits(mid)) {
+                    lo = mid;
+                } else {
+                    hi = mid;
+                }
+            }
+        }
+        out.push([s, lo]);
+        s = lo + 1;
     }
+    return out;
+}
+
+/** The short facts under a code: "204 points" (one code of a whole voyage) or "WP 71–140 · 70 points". */
+export function qrFacts(q: QrSet, index = 0): string[] {
+    const p = q.parts[Math.max(0, Math.min(q.parts.length - 1, index))];
+    const facts = [q.whole ? `${q.points} points` : `WP ${p.first}–${p.last} · ${p.last - p.first + 1} points`];
     if (q.deviationLeftOut) {
         facts.push('deviation left out');
     }

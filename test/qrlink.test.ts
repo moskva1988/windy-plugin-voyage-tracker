@@ -1,6 +1,7 @@
 /**
- * Route thinning (core/thin.ts), QR sizing (core/qrlink.ts) and the drawn code (lib/qr.ts):
- * a 40-point and a 400-point route become QR codes that decode (jsQR, offline) to exactly the link.
+ * Route thinning (core/thin.ts, no longer used by the QR code), QR sizing (core/qrlink.ts) and the
+ * drawn code (lib/qr.ts): a 40-point route becomes one QR code, a 400-point route several, and each
+ * decodes (jsQR, offline) to exactly its link.
  */
 import { describe, expect, it } from 'vitest';
 import jsQR from 'jsqr';
@@ -8,7 +9,8 @@ import qrcode from 'qrcode-generator';
 
 import { decodeVoyageToken, DEEP_LINK_BASE, encodeVoyageToken } from '../src/core/deeplink';
 import { distanceToLegNm, thinVoyage } from '../src/core/thin';
-import { ecFor, fitQrLink, maxVersionForWidth, modulesOf, QR_BYTES, QR_MAX_VERSION, qrFacts, qrSpec, versionFor } from '../src/core/qrlink';
+import { ecFor, fitQr, maxVersionForWidth, modulesOf, QR_BYTES, QR_MAX_VERSION, qrFacts, qrSpec, versionFor } from '../src/core/qrlink';
+import { wholeSource } from '../src/core/qrparts';
 import type { Voyage, Waypoint } from '../src/core/voyage';
 import { qrDrawing } from '../src/lib/qr';
 
@@ -139,65 +141,47 @@ describe('route thinning', () => {
 });
 
 describe('voyage link as a QR code', () => {
-    it('40 points: the full route, decodes to exactly the link', async () => {
+    it('40 points: one code, decodes to exactly the link', async () => {
         const v = voyageOf(oceanRoute(40), { reports: [{ time: ETD + 86400e3, lat: 3, lon: 99, speedKn: 12 }], utcOffsetMinutes: 480 });
-        const r = await fitQrLink(v, encode);
+        const r = await fitQr(wholeSource(v), encode);
         expect(r.ok).toBe(true);
         if (!r.ok) {
             return;
         }
-        expect(r.qr.points).toBe(40);
-        expect(r.qr.link).toBe(await encode(v));
+        const q = r.qr.parts[0];
+        expect(r.qr.parts.length).toBe(1);
+        expect(q.link).toBe(await encode(v));
         expect(qrFacts(r.qr)).toEqual(['40 points']);
-        const d = qrDrawing(r.qr.link, r.qr.ec, r.qr.version);
-        expect(d.version).toBe(r.qr.version);
-        expect(decodeDrawing(d.path, d.size)).toBe(r.qr.link);
-        const back = await decodeVoyageToken(r.qr.link.slice(DEEP_LINK_BASE.length));
+        const d = qrDrawing(q.link, q.ec, q.version);
+        expect(d.version).toBe(q.version);
+        expect(decodeDrawing(d.path, d.size)).toBe(q.link);
+        const back = await decodeVoyageToken(q.link.slice(DEEP_LINK_BASE.length));
         expect(back.ok && back.voyage.reports.length === 1 && back.voyage.utcOffsetMinutes === 480).toBe(true);
     });
-    it('400 points: thinned within 0.5 NM until it fits, decodes to exactly the link', async () => {
+    it('400 points: nothing thinned — several codes, each decodes to exactly its link', async () => {
         const v = voyageOf(oceanRoute(400));
         const full = await encode(v);
         expect(qrSpec(full.length)).toBeNull();
-        const r = await fitQrLink(v, encode);
+        const r = await fitQr(wholeSource(v), encode);
         expect(r.ok).toBe(true);
         if (!r.ok) {
             return;
         }
-        expect(r.qr.points).toBeLessThan(400);
-        expect(r.qr.maxDevNm).toBeLessThanOrEqual(0.5);
-        expect(r.qr.version).toBeLessThanOrEqual(QR_MAX_VERSION);
-        expect(qrFacts(r.qr)[0]).toBe(`400 → ${r.qr.points} points`);
-        const d = qrDrawing(r.qr.link, r.qr.ec, r.qr.version);
-        expect(decodeDrawing(d.path, d.size)).toBe(r.qr.link);
-        const back = await decodeVoyageToken(r.qr.link.slice(DEEP_LINK_BASE.length));
-        expect(back.ok && back.voyage.waypoints.length).toBe(r.qr.points);
-    });
-    it('a narrow screen allows a smaller code: thinned harder or refused', async () => {
-        const v = voyageOf(oceanRoute(400));
-        const wide = await fitQrLink(v, encode, maxVersionForWidth(436));
-        const narrow = await fitQrLink(v, encode, maxVersionForWidth(300));
-        expect(wide.ok).toBe(true);
-        if (narrow.ok && wide.ok) {
-            expect(narrow.qr.version).toBeLessThanOrEqual(18);
-            expect(narrow.qr.points).toBeLessThanOrEqual(wide.qr.points);
+        expect(r.qr.parts.length).toBeGreaterThan(1);
+        let points = 0;
+        for (const p of r.qr.parts) {
+            expect(p.version).toBeLessThanOrEqual(QR_MAX_VERSION);
+            const d = qrDrawing(p.link, p.ec, p.version);
+            expect(decodeDrawing(d.path, d.size)).toBe(p.link);
+            points += p.last - p.first + 1;
         }
-    });
-    it('too long even at 0.5 NM → refused with the shortest length', async () => {
-        // irregular zig-zag: every point is miles off the line, nothing can go
-        const rnd = (i: number) => { const x = Math.sin(i * 12.9898) * 43758.5453; return x - Math.floor(x); };
-        const w: Waypoint[] = Array.from({ length: 500 }, (_, i) => ({ lat: +(rnd(i) * 0.2).toFixed(5), lon: +(100 + i * 0.05 + rnd(i + 999) * 0.01).toFixed(5) }));
-        const r = await fitQrLink(voyageOf(w), encode);
-        expect(r.ok).toBe(false);
-        if (!r.ok) {
-            expect(r.reason).toBe('too-long');
-            expect(r.minLength).toBeGreaterThan(1273);
-        }
+        expect(points).toBe(400);
+        expect(r.qr.points).toBe(400);
     });
     it('deviation is dropped only when it does not fit otherwise', async () => {
         const v = voyageOf(oceanRoute(40), { deviation: { departure: { kind: 'waypoint', index: 10 }, points: [{ lat: 4, lon: 96 }] } });
-        const r = await fitQrLink(v, encode);
+        const r = await fitQr(wholeSource(v), encode);
         expect(r.ok && !r.qr.deviationLeftOut).toBe(true);
-        expect(await fitQrLink(voyageOf([{ lat: 0, lon: 0 }]), encode)).toEqual({ ok: false, reason: 'empty', minLength: 0 });
+        expect(await fitQr(wholeSource(voyageOf([{ lat: 0, lon: 0 }])), encode)).toEqual({ ok: false, reason: 'empty', minLength: 0 });
     });
 });

@@ -17,7 +17,10 @@ import type { Voyage } from '../core/voyage';
 import { escapeHtml, fmtTime, offsetLabel } from '../lib/format';
 import { isValidOffset } from '../core/time';
 import { layoutBubbles } from '../core/shipInfo';
+import type { BubbleSide } from '../core/shipInfo';
+import { pinLayout } from '../core/bubblePin';
 import type { PinLayout, RelPlace } from '../core/bubblePin';
+import { BUBBLE_SIDES, sideFor } from '../core/bubbleSide';
 import { BubbleDock, DOCK_CSS } from './bubbleDock';
 import { BUBBLE_CSS, BUBBLE_ICON_HTML, ShipBubble } from './shipBubble';
 
@@ -192,12 +195,23 @@ export class VoyageLayers {
     private onBubbleToggle: () => void = () => {};
     private pin: PinOptions = { pinned: false, places: {}, onToggle: () => {}, onPlace: () => {}, onTooBig: () => {} };
     private dock: BubbleDock | null = null;
+    private sides: Partial<Record<PinLayout, BubbleSide>> = {};
+    private onSide: (layout: PinLayout, side: BubbleSide) => void = () => {};
+    /** Rotation / resize: the layout (and so the allowed side) may change; again once the map has its new size */
+    private readonly onResize = () => {
+        this.layoutBubbles();
+        clearTimeout(this.resizeTimer);
+        this.resizeTimer = setTimeout(() => this.layoutBubbles(), 150);
+    };
+    private resizeTimer: ReturnType<typeof setTimeout> | undefined;
 
     constructor() {
         this.style = document.createElement('style');
         this.style.textContent = CSS + BUBBLE_CSS + DOCK_CSS;
         document.head.appendChild(this.style);
         map.on('moveend', this.onMoveEnd);
+        map.on('resize', this.onResize);
+        addEventListener('resize', this.onResize);
     }
 
     setHandlers(h: DeviationHandlers): void {
@@ -438,6 +452,21 @@ export class VoyageLayers {
         this.layoutBubbles();
     }
 
+    /**
+     * Side of the ship the bubbles stand on, per layout (core/bubbleSide.ts); `onSide` is called by
+     * the side picker with the current layout and the side chosen.
+     */
+    setSides(sides: Partial<Record<PinLayout, BubbleSide>>, onSide: (layout: PinLayout, side: BubbleSide) => void): void {
+        this.sides = sides;
+        this.onSide = onSide;
+        this.layoutBubbles();
+    }
+
+    /** Phone portrait / landscape or desktop, as for the pinned block (windy/bubbleDock.ts). */
+    private get layout(): PinLayout {
+        return pinLayout(document.documentElement.classList.contains('vt-phone'), innerWidth > innerHeight);
+    }
+
     /** Puts a bubble where it belongs: in the dock when pinned, else in its ship marker. */
     private seat(kind: ShipKind): void {
         const sh = this.ships[kind];
@@ -483,6 +512,7 @@ export class VoyageLayers {
             kind,
             () => this.onBubbleToggle(),
             () => this.pin.onToggle(),
+            side => this.onSide(this.layout, side),
         );
         sh.bubble.setOpen(this.bubblesOpen);
         this.seat(kind);
@@ -503,6 +533,9 @@ export class VoyageLayers {
         if (!all.length) {
             return;
         }
+        const layout = this.layout;
+        const side = sideFor(layout, this.sides[layout]);
+        all.forEach(k => this.ships[k].bubble!.setSide(side, BUBBLE_SIDES[layout]));
         if (this.pin.pinned && this.dock) {
             all.forEach(k => this.ships[k].bubble!.setTagged(all.length === 2));
             this.dock.schedule();
@@ -523,7 +556,7 @@ export class VoyageLayers {
                 b.setTagged(two);
                 return b.measure();
             });
-            const places = layoutBubbles(pts, boxes, { w: size.x, h: size.y });
+            const places = layoutBubbles(pts, boxes, { w: size.x, h: size.y }, side);
             kinds.forEach((k, i) => this.ships[k].bubble!.setPlacement(places[i]));
         } catch {
             /* map not ready */
@@ -602,6 +635,19 @@ export class VoyageLayers {
         }
     }
 
+    /** Pans to the point only when it is outside the map view. */
+    bringIntoView(lat: number, lon: number): void {
+        try {
+            const b = map.getBounds();
+            const lo = nearestCopy(lon, centerLon());
+            if (lat < b.getSouth() || lat > b.getNorth() || lo < b.getWest() || lo > b.getEast()) {
+                this.panTo(lat, lon);
+            }
+        } catch {
+            /* map not ready */
+        }
+    }
+
     panTo(lat: number, lon: number): void {
         map.panTo([lat, nearestCopy(lon, centerLon())], { animate: false });
     }
@@ -650,6 +696,9 @@ export class VoyageLayers {
 
     destroy(): void {
         map.off('moveend', this.onMoveEnd);
+        map.off('resize', this.onResize);
+        removeEventListener('resize', this.onResize);
+        clearTimeout(this.resizeTimer);
         this.clearTracks();
         this.clearPreview();
         this.updateShips(null, null);
