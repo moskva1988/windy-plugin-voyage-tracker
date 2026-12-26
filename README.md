@@ -192,7 +192,7 @@ scripts/coastline.mjs  generates src/core/land110m.generated.ts from Natural Ear
   `pluginConfig.ts` (hidden while it still contains the placeholder `OWNER`).
 * **How to use — illustrated guide** (About tab): a dialog centred over the whole Windy window (mounted on
   `document.body`, z-index 100000, 900 px max, 85 % of the height, scrolls inside; full screen below
-  700 px wide; ✕ / Esc / click outside close it). Contents list, ten sections with a picture and
+  700 px wide; ✕ / Esc / click outside close it). Contents list, eleven sections with a picture and
   numbered steps matching numbered callouts (the last two: "Voyage to another device (QR code)" and
   "On a phone"). Opens by itself the first time; "Show this guide at start"
   makes it open every time. A small "Support the project" link in its footer closes it and opens the

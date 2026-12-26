@@ -376,7 +376,9 @@ function drawCallouts(list, clip) {
     Object.assign(box.style, { left: (r.x - pad) + 'px', top: (r.y - pad) + 'px', width: (r.w + 2 * pad - 5) + 'px', height: (r.h + 2 * pad - 5) + 'px' });
     layer.appendChild(box);
     const n = document.createElement('div'); n.className = 'co-num'; n.textContent = String(c.n);
-    let cx = c.at === 'right' ? r.x + r.w + pad : r.x - pad, cy = r.y - pad;
+    // number at the top-left corner (default), 'right' top-right, 'right-bottom' bottom-right, 'outside-left' left of the box, mid-height
+    let cx = c.at === 'right' || c.at === 'right-bottom' ? r.x + r.w + pad : c.at === 'outside-left' ? r.x - pad - 15 : r.x - pad;
+    let cy = c.at === 'right-bottom' ? r.y + r.h + pad : c.at === 'outside-left' ? r.y + r.h / 2 : r.y - pad;
     cx = Math.min(Math.max(cx, clip.x + 13), clip.x + clip.w - 13); cy = Math.min(Math.max(cy, clip.y + 13), clip.y + clip.h - 13);
     Object.assign(n.style, { left: cx + 'px', top: cy + 'px' });
     layer.appendChild(n);
@@ -413,21 +415,28 @@ const SHOTS = {
       { n: 4, rect: rect(rows[2].querySelector('.wpl__line--small')) } ] };
   },
   async follow() {
+    // the block opened (#open) with its Temp row loaded, then the side picker opened
+    for (let i = 0; i < 80 && !$('.vt-bub__row--temp'); i++) await wait(100);
+    await wait(150);
     const st = $('.vt__status');
     const lines = [...st.children].slice(0, 4);
     const stBottom = rect(st).y + rect(st).h;
     const ship0 = rect('.vt-ship--plan');
-    window.shiftMap(Math.round(stBottom / 2 - (ship0.y + ship0.h / 2)));
-    await wait(30);
-    const ship = rect('.vt-ship--plan');
-    const x = Math.round(Math.max(0, ship.x - 150));
-    const clip = { x, y: 0, w: 1280 - x, h: Math.round(stBottom + 46) };
-    return { clip, scale: 0.9, callouts: [
-      { n: 1, rect: ship },
+    // the ship near the bottom of the status box, its open block above it
+    window.shiftMap(Math.round(stBottom - 4 - (ship0.y + ship0.h / 2)));
+    await wait(60);
+    $('.vt-bub__sideb').click();
+    await wait(120);
+    const ship = rect('.vt-ship--plan'), box = rect('.vt-bub__box');
+    const x = Math.round(Math.max(0, Math.min(ship.x, box.x) - 40));
+    const clip = { x, y: 0, w: 1280 - x, h: Math.round(Math.max(stBottom, ship.y + ship.h) + 40) };
+    return { clip, scale: 0.85, callouts: [
+      { n: 1, rect: ship, at: 'outside-left' },
       { n: 2, rect: union(...lines.map(rect)) },
       { n: 3, rect: rect('.vt__timeline') },
       { n: 4, rect: rect('.vt__follow') },
-      { n: 5, rect: rect('.vt-bub__box'), at: 'right' } ] };
+      { n: 5, rect: rect('.vt-bub__rows'), at: 'outside-left' },
+      { n: 6, rect: union(rect('.vt-bub__btns'), rect('.vt-bub__pick')), at: 'right-bottom' } ] };
   },
   async weather() {
     await tab('Weather');
@@ -504,17 +513,39 @@ const SHOTS = {
       { n: 3, rect: rect(byText('button', 'Show QR')) },
       { n: 4, rect: union(rect('.vt__file'), rect(byText('button', 'Paste voyage'))) } ] };
   },
+  async log() {
+    await tab('Log');
+    // the background recorder writes the 03 to 12 UTC records and the position report of 12:00
+    for (let i = 0; i < 250 && $$('.lg tbody tr.clickable').length < 5; i++) await wait(100);
+    await wait(300);
+    const labels = $$('.lg__bar label');
+    const act = $('.lg__actions');
+    const clip = paneClip(rect('.vt__tabs').y - 6, rect(act).y + rect(act).h + 6);
+    return { clip, callouts: [
+      { n: 1, rect: rect(labels[0]) },
+      { n: 2, rect: rect(labels[1]) },
+      { n: 3, rect: rect('.lg__scroll') },
+      { n: 4, rect: rect(act) } ] };
+  },
   async qr() {
     await tab('File');
     byText('button', 'Show QR').click();
     for (let i = 0; i < 100 && !$('.qr__code svg'); i++) await wait(100);
     await wait(150);
-    const sec = $$('.vt__section')[1], q = $('.qr');
-    const clip = paneClip(rect(sec).y - 6, rect(q).y + rect(q).h + 6);
-    return { clip, scale: 0.8, callouts: [
-      { n: 1, rect: rect(byText('button', 'Hide QR')) },
-      { n: 2, rect: rect('.qr__code'), at: 'right' },
-      { n: 3, rect: rect('.qr__facts') } ] };
+    // a long voyage (#named, 204 points) goes in several codes: show the second
+    const next = $('.qr__nav[aria-label="Next code"]');
+    if (next) {
+      next.click();
+      for (let i = 0; i < 100 && !(($('.qr__count') || {}).textContent || '').startsWith('Code 2'); i++) await wait(50);
+      await wait(200);
+    }
+    const hide = byText('button', 'Hide QR'), q = $('.qr');
+    const clip = paneClip(rect(hide).y - 8, rect(q).y + rect(q).h + 6);
+    return { clip, scale: 0.75, callouts: [
+      { n: 1, rect: rect(hide) },
+      { n: 2, rect: union(rect('.qr__send'), rect('.qr__range')) },
+      { n: 3, rect: rect('.qr__code'), at: 'right' },
+      { n: 4, rect: rect('.qr__pager') } ] };
   },
 };
 
@@ -634,7 +665,7 @@ setTimeout(() => { window.__ready = true; }, 300);
 
 // ------------------------------------------------------------------ main
 
-const SECTIONS = ['load', 'plan', 'follow', 'weather', 'report', 'deviation', 'export', 'save', 'qr'];
+const SECTIONS = ['load', 'plan', 'follow', 'weather', 'report', 'log', 'deviation', 'export', 'save', 'qr'];
 /** Pictures made on the phone page: two phone screens side by side */
 const PHONE_SECTIONS = ['phone'];
 const PHONE_W = 375;
@@ -660,7 +691,7 @@ async function main() {
         const images = {};
         let total = 0;
         for (const id of SECTIONS) {
-            const flags = id === 'qr' ? 'huge' : id === 'follow' || id === 'weather' || id === 'load' || id === 'plan' || id === 'report' || id === 'save' ? 'nodev' : '';
+            const flags = id === 'qr' ? 'named' : id === 'follow' ? 'nodev,open' : ['load', 'plan', 'weather', 'report', 'log', 'save'].includes(id) ? 'nodev' : '';
             await open(cdp, `file://${join(dir, 'index.html')}?shot=${id}#${flags}`);
             const r = await cdp.eval(`runShot(${JSON.stringify(id)})`);
             if (r.errors.length) {
@@ -668,7 +699,11 @@ async function main() {
             }
             const clip = { x: r.clip.x, y: r.clip.y, width: r.clip.w, height: r.clip.h, scale: r.scale };
             const shot = await cdp.send('Page.captureScreenshot', { format: 'webp', quality: QUALITY, clip });
-            const w = Math.round(r.clip.w * r.scale);
+            // the same picture as PNG, for review (help-preview/guide-<id>.png)
+            mkdirSync(PREVIEW, { recursive: true });
+            const pv = await cdp.send('Page.captureScreenshot', { format: 'png', clip });
+            writeFileSync(join(PREVIEW, `guide-${id}.png`), Buffer.from(pv.data, 'base64'));
+            const w =Math.round(r.clip.w * r.scale);
             const h = Math.round(r.clip.h * r.scale);
             const bytes = Buffer.from(shot.data, 'base64').length;
             total += bytes;
@@ -701,6 +736,8 @@ async function main() {
             const bytes = Buffer.from(shot.data, 'base64').length;
             total += bytes;
             images.phone = { src: `data:image/webp;base64,${shot.data}`, w: 2 * sw + gap, h: sh };
+            const pv = await cdp.send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width: 2 * sw + gap, height: sh, scale: 1 } });
+            writeFileSync(join(PREVIEW, 'guide-phone.png'), Buffer.from(pv.data, 'base64'));
             log(`phone: ${2 * sw + gap}×${sh}, ${(bytes / 1024).toFixed(1)} KB`);
         }
         await setSize(cdp, WIN_W, WIN_H);

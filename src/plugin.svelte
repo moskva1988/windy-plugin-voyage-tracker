@@ -312,7 +312,7 @@
                 Voyage JSON (from this plugin or Easy Route Planner), a voyage link, or a route from an ECDIS or
                 planning tool: RTZ / RTZP, GPX, KML / KMZ, GeoJSON, NMEA WPL/RTE, CSV / TXT route sheets, Excel
                 .xlsx, or any text with positions. You can also drop a file on this pane. A preview is shown
-                first: replace the route or append it.
+                first: new voyage, amend this voyage or append to the route.
             </div>
             {#if pasteFallback}
                 <div class="vt__hint">The browser did not allow reading the clipboard. Paste here (Ctrl+V / ⌘V) and press Import:</div>
